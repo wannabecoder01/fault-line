@@ -1,0 +1,31 @@
+# dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# next.js
+.next/
+out/
+build/
+next-env.d.ts
+*.tsbuildinfo
+
+# local env files (never commit your API key!)
+.env
+.env.local
+.env*.local
+
+# debug
+npm-debug.log*
+
+# os
+.DS_Store
+Thumbs.db
+
+# local private coach videos (remove this line if you want to commit small reference clips)
+public/reference-videos/*.mp4
+public/reference-videos/*.mov
+public/reference-videos/*.webm
+
+# local calibration / benchmark videos and generated reports
+calibration-videos/

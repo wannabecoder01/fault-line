@@ -1,0 +1,32 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { logErrorEvent, saveHyroxFeedback } from "@/lib/supabase";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const FeedbackSchema = z.object({
+  sessionRef: z.string().max(120).nullable().optional(),
+  stationId: z.string().min(1).max(60),
+  stationName: z.string().min(1).max(100),
+  rating: z.enum(["good", "bad"]),
+  reasonTags: z.array(z.string().max(40)).max(8).optional(),
+  note: z.string().max(600).nullable().optional(),
+});
+
+export async function POST(request: Request) {
+  try {
+    const body = await request.json();
+    const parsed = FeedbackSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json({ error: "Invalid feedback payload." }, { status: 400 });
+    }
+
+    const saved = await saveHyroxFeedback(parsed.data);
+    return NextResponse.json({ ok: true, id: saved.entry.id, storage: saved.storage });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to save feedback.";
+    await logErrorEvent({ source: "server", errorCode: "FEEDBACK_SAVE_ERROR", message });
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}

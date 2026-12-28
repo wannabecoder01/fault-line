@@ -1,0 +1,46 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { logErrorEvent, saveHyroxSession } from "@/lib/supabase";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const SessionSchema = z.object({
+  stationId: z.string().min(1).max(60),
+  stationName: z.string().min(1).max(100),
+  source: z.enum(["camera", "video"]),
+  durationSec: z.number().min(0).max(36000),
+  totalReps: z.number().min(0).max(2000),
+  cleanReps: z.number().min(0).max(2000),
+  riskReps: z.number().min(0).max(2000),
+  estimatedPenaltySec: z.number().min(0).max(36000),
+  efficiencyTips: z.array(z.string().max(300)).max(8).optional(),
+  topIssues: z
+    .array(
+      z.object({
+        faultCode: z.string().max(60),
+        count: z.number().min(0),
+        fix: z.string().max(400),
+      }),
+    )
+    .max(8)
+    .optional(),
+  deviceType: z.string().max(40).nullable().optional(),
+});
+
+export async function POST(request: Request) {
+  try {
+    const body = await request.json();
+    const parsed = SessionSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json({ error: "Invalid session payload." }, { status: 400 });
+    }
+
+    const saved = await saveHyroxSession(parsed.data);
+    return NextResponse.json({ ok: true, id: saved.id, storage: saved.storage });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to save session.";
+    await logErrorEvent({ source: "server", errorCode: "SESSION_SAVE_ERROR", message });
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
