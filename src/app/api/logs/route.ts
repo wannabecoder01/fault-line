@@ -1,12 +1,31 @@
 import { NextResponse } from "next/server";
+import {
+  isAdminConfigured,
+  isAdminRequestAuthenticated,
+} from "@/lib/admin-auth";
 import { fetchAdminSnapshot, logErrorEvent } from "@/lib/supabase";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(request: Request) {
+  if (!isAdminConfigured()) {
+    return NextResponse.json(
+      { error: "ADMIN_DASHBOARD_KEY is not configured." },
+      { status: 503, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+  if (!isAdminRequestAuthenticated(request)) {
+    return NextResponse.json(
+      { error: "Unauthorized" },
+      { status: 401, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+
   const snapshot = await fetchAdminSnapshot();
-  return NextResponse.json(snapshot);
+  return NextResponse.json(snapshot, {
+    headers: { "Cache-Control": "no-store" },
+  });
 }
 
 export async function POST(request: Request) {

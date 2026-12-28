@@ -11,6 +11,10 @@ import {
   CheckCircle2,
   Copy,
   Database,
+  Eye,
+  EyeOff,
+  Lock,
+  LogOut,
   MousePointerClick,
   RefreshCw,
   Smartphone,
@@ -78,8 +82,16 @@ interface AdminSnapshot {
 }
 
 export default function AdminDashboardPage() {
+  const [authState, setAuthState] = useState<
+    "checking" | "unconfigured" | "locked" | "authenticated"
+  >("checking");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authBusy, setAuthBusy] = useState(false);
+
   const [data, setData] = useState<AdminSnapshot | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [tab, setTab] = useState<"analytics" | "errors" | "sessions" | "feedback">(
     "analytics",
   );
@@ -89,15 +101,81 @@ export default function AdminDashboardPage() {
     setLoading(true);
     try {
       const res = await fetch("/api/logs", { cache: "no-store" });
-      if (res.ok) setData((await res.json()) as AdminSnapshot);
+      if (res.status === 401) {
+        setData(null);
+        setAuthState("locked");
+        return;
+      }
+      if (res.status === 503) {
+        setData(null);
+        setAuthState("unconfigured");
+        return;
+      }
+      if (res.ok) {
+        setData((await res.json()) as AdminSnapshot);
+      }
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    loadSnapshot();
+    let active = true;
+    fetch("/api/admin/login", { cache: "no-store" })
+      .then((res) => res.json() as Promise<{ configured: boolean; authenticated: boolean }>)
+      .then((status) => {
+        if (!active) return;
+        if (!status.configured) {
+          setAuthState("unconfigured");
+        } else if (status.authenticated) {
+          setAuthState("authenticated");
+          loadSnapshot();
+        } else {
+          setAuthState("locked");
+        }
+      })
+      .catch(() => {
+        if (active) setAuthState("locked");
+      });
+    return () => {
+      active = false;
+    };
   }, [loadSnapshot]);
+
+  const handleUnlock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!password.trim()) return;
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      const res = await fetch("/api/admin/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password }),
+      });
+      if (res.ok) {
+        setPassword("");
+        setAuthState("authenticated");
+        await loadSnapshot();
+      } else {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        setAuthError(err.error ?? "Incorrect password.");
+        if (res.status === 503) setAuthState("unconfigured");
+      }
+    } catch {
+      setAuthError("Could not reach server. Try again.");
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleLock = async () => {
+    await fetch("/api/admin/login", { method: "DELETE" }).catch(() => {});
+    setData(null);
+    setPassword("");
+    setAuthError(null);
+    setAuthState("locked");
+  };
 
   const stats = useMemo(() => {
     const events = data?.events ?? [];
@@ -162,6 +240,107 @@ export default function AdminDashboardPage() {
     } catch {}
   };
 
+  if (authState !== "authenticated") {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-[#f7f7f4] px-4 text-[#141413]">
+        <div className="w-full max-w-sm rounded-xl border border-[#e6e4de] bg-white p-6">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#141413] text-white">
+              <Lock className="h-4 w-4" />
+            </div>
+            <div>
+              <p className="text-sm font-semibold tracking-tight text-[#141413]">
+                Fault Line Admin
+              </p>
+              <p className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#8d8c86]">
+                Protected Dashboard
+              </p>
+            </div>
+          </div>
+
+          {authState === "checking" && (
+            <p className="mt-6 text-xs text-[#686762]">Checking session...</p>
+          )}
+
+          {authState === "unconfigured" && (
+            <div className="mt-5 space-y-3 text-xs leading-relaxed text-[#454440]">
+              <p>
+                Set <code className="rounded bg-[#f1f0ec] px-1.5 py-0.5 font-mono">ADMIN_DASHBOARD_KEY</code>{" "}
+                in your environment variables (Vercel project settings and local{" "}
+                <code className="rounded bg-[#f1f0ec] px-1.5 py-0.5 font-mono">.env.local</code>), then
+                redeploy or restart to unlock this dashboard.
+              </p>
+              <Link
+                href="/"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#141413] hover:underline"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Back to app
+              </Link>
+            </div>
+          )}
+
+          {authState === "locked" && (
+            <form onSubmit={handleUnlock} className="mt-5 space-y-3">
+              <div>
+                <label
+                  htmlFor="admin-password"
+                  className="mb-1.5 block font-mono text-[10px] font-medium uppercase tracking-[0.1em] text-[#686762]"
+                >
+                  Password
+                </label>
+                <div className="relative">
+                  <input
+                    id="admin-password"
+                    type={showPassword ? "text" : "password"}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    autoFocus
+                    autoComplete="current-password"
+                    placeholder="Enter admin password"
+                    className="w-full rounded-md border border-[#d6d3cb] bg-[#fafaf8] px-3.5 py-2.5 pr-10 text-sm outline-none focus:border-[#141413]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((p) => !p)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#8d8c86] hover:text-[#141413]"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+
+              {authError && (
+                <p className="rounded-md border border-[#d6d3cb] bg-[#f7f7f4] px-3 py-2 text-xs text-[#141413]">
+                  {authError}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={authBusy || !password.trim()}
+                className="w-full rounded-md bg-[#141413] px-4 py-2.5 text-xs font-medium text-white transition hover:bg-[#2a2a28] disabled:opacity-60"
+              >
+                {authBusy ? "Checking..." : "Unlock Dashboard"}
+              </button>
+
+              <div className="pt-2 text-center">
+                <Link
+                  href="/"
+                  className="inline-flex items-center gap-1.5 text-[11px] text-[#686762] hover:text-[#141413]"
+                >
+                  <ArrowLeft className="h-3 w-3" />
+                  Back to Fault Line
+                </Link>
+              </div>
+            </form>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-[#f7f7f4] text-[#141413]">
       <header className="sticky top-0 z-30 border-b border-[#e6e4de] bg-[#f7f7f4]/90 backdrop-blur-md">
@@ -185,7 +364,7 @@ export default function AdminDashboardPage() {
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-sm border border-[#e6e4de] bg-white px-2.5 py-1 font-mono text-[10px] font-medium text-[#52514c]">
+            <span className="hidden items-center gap-1.5 rounded-sm border border-[#e6e4de] bg-white px-2.5 py-1 font-mono text-[10px] font-medium text-[#52514c] sm:inline-flex">
               <Database className="h-3 w-3" />
               {data?.storage === "supabase" ? "Supabase" : "Memory"}
             </span>
@@ -197,6 +376,14 @@ export default function AdminDashboardPage() {
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
               Refresh
+            </button>
+            <button
+              type="button"
+              onClick={handleLock}
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[#d6d3cb] bg-white px-3 text-xs font-medium text-[#52514c] transition hover:border-[#141413] hover:text-[#141413]"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              Lock
             </button>
           </div>
         </div>
