@@ -28,6 +28,7 @@ import {
   type HyroxStationId,
 } from "@/lib/hyrox-rules";
 import {
+  FAULT_LABELS,
   HyroxSessionAnalyzer,
   KEY_LANDMARK_INDICES,
   SKELETON_CONNECTIONS,
@@ -109,6 +110,7 @@ export function FaultLineApp() {
   const landmarkerRef = useRef<PoseLandmarkerType | null>(null);
   const rafRef = useRef<number | null>(null);
   const lastVideoTimeRef = useRef<number>(-1);
+  const lastDetectTsRef = useRef<number>(0);
   const sessionStartMsRef = useRef<number>(0);
   const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
   const analyzerRef = useRef<HyroxSessionAnalyzer>(
@@ -136,10 +138,10 @@ export function FaultLineApp() {
       });
     };
     const onRejection = (e: PromiseRejectionEvent) => {
-      reportClientError(
-        "UNHANDLED_REJECTION",
-        e.reason instanceof Error ? e.reason.message : String(e.reason),
-      );
+      const msg = e.reason instanceof Error ? e.reason.message : String(e.reason);
+      // Ignore benign Safari cancellations when switching videos / backgrounding fetches
+      if (/^load failed$/i.test(msg.trim())) return;
+      reportClientError("UNHANDLED_REJECTION", msg);
     };
     window.addEventListener("error", onError);
     window.addEventListener("unhandledrejection", onRejection);
@@ -350,7 +352,9 @@ export function FaultLineApp() {
         if (video.readyState >= 2 && video.currentTime !== lastVideoTimeRef.current) {
           lastVideoTimeRef.current = video.currentTime;
           try {
-            const res = lm.detectForVideo(video, performance.now());
+            const nextTs = Math.max(lastDetectTsRef.current + 1, Math.floor(performance.now()));
+            lastDetectTsRef.current = nextTs;
+            const res = lm.detectForVideo(video, nextTs);
             const primary = selectPrimaryPerson(res.landmarks ?? []);
             if (primary) {
               const sec =
@@ -453,14 +457,14 @@ export function FaultLineApp() {
         }
       }, 60);
     } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : "Camera permission was denied. Allow camera access and try again.";
+      const raw = err instanceof Error ? err.message : "";
+      const msg = /not allowed|denied/i.test(raw)
+        ? "Camera access is blocked. Allow Camera in Safari/Browser Settings, or tap Upload Video."
+        : raw || "Camera permission was denied. Allow camera access and try again.";
       setErrorMsg(msg);
       setMode("idle");
       setIsTracking(false);
-      reportClientError("CAMERA_START_ERROR", msg, { stationId });
+      reportClientError("CAMERA_START_ERROR", raw || msg, { stationId });
     }
   };
 
@@ -980,27 +984,55 @@ export function FaultLineApp() {
 
                 {summary.topIssues.length > 0 ? (
                   <div className="space-y-2">
-                    {summary.topIssues.map((issue) => (
-                      <div
-                        key={issue.faultCode}
-                        className="flex items-start gap-2.5 rounded-lg border border-[#d6d3cb] bg-[#f7f7f4] px-4 py-3 text-xs text-[#141413]"
-                      >
-                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#141413]" />
-                        <div>
-                          <span className="font-semibold">
-                            {issue.count}x {issue.faultCode.replace(/_/g, " ")}:
-                          </span>{" "}
-                          {issue.fix}
+                    {summary.topIssues.map((issue) => {
+                      const tag = isPenaltyMode
+                        ? `${issue.count}x`
+                        : issue.count >= 40
+                          ? "Most of set"
+                          : issue.count >= 12
+                            ? "Repeated"
+                            : "Brief";
+                      return (
+                        <div
+                          key={issue.faultCode}
+                          className="flex items-start gap-2.5 rounded-lg border border-[#d6d3cb] bg-[#f7f7f4] px-4 py-3 text-xs text-[#141413]"
+                        >
+                          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#141413]" />
+                          <div>
+                            <span className="font-semibold">
+                              {FAULT_LABELS[issue.faultCode] ??
+                                issue.faultCode.replace(/_/g, " ")}{" "}
+                              ({tag}):
+                            </span>{" "}
+                            {issue.fix}
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 ) : (
                   <div className="flex items-center gap-2 rounded-lg border border-[#e6e4de] bg-[#fafaf8] px-4 py-3 text-xs font-medium text-[#141413]">
                     <CheckCircle2 className="h-4 w-4 shrink-0 text-[#141413]" />
-                    No major penalty risks or efficiency flags detected.
+                    Good set — no major issues caught. Check the common mistakes below to stay sharp.
                   </div>
                 )}
+
+                {/* Always show common mistakes to stay critical & helpful */}
+                <div className="rounded-lg border border-[#f0efe9] bg-[#fafaf8] p-4">
+                  <p className="font-mono text-[10px] font-medium uppercase tracking-[0.1em] text-[#686762]">
+                    Also watch out for on {activeStation.shortName}
+                  </p>
+                  <ul className="mt-2.5 space-y-1.5 text-xs leading-relaxed text-[#3d3c38]">
+                    {activeStation.commonMistakes.map((mistake, i) => (
+                      <li key={i} className="flex items-start gap-2">
+                        <span className="mt-0.5 font-mono text-[10px] text-[#686762]">
+                          {i + 1}.
+                        </span>
+                        <span>{mistake}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
 
                 {summary.reps.length > 0 && (
                   <div className="max-h-56 space-y-2 overflow-y-auto pr-1">

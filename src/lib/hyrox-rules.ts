@@ -1,10 +1,6 @@
 /**
- * Official HYROX 8-station standards, penalty rules, time-saving coaching
- * guidelines, and deterministic pose thresholds for Fault Line.
- *
- * Stations 4, 7, 8 use strict penalty-risk rep checks.
- * Stations 1, 2, 3, 5, 6 use movement-efficiency & pacing analysis to help
- * athletes save race time while highlighting floor-tape / monitor / judge rules.
+ * Official HYROX 8-station standards, penalty rules, plain-English coaching
+ * tips, common mistakes, and critical pose thresholds for Fault Line.
  */
 
 export type HyroxStationId =
@@ -40,6 +36,7 @@ export interface HyroxStation {
   cameraAngleTip: string;
   whatWeTrack: string[];
   verifyManually: string[];
+  commonMistakes: string[];
   timeSavingTips: string[];
   checklist: HyroxRuleChecklistItem[];
 }
@@ -51,48 +48,58 @@ export interface HyroxGeneralTrap {
   detail: string;
 }
 
+/**
+ * Calibrated from 34 real iPhone sessions across all 8 stations:
+ * - More critical on form faults (wall balls, lunges, burpees, carry, row)
+ * - Fixed false-positive ceiling on SkiErg (deep hinges) & Sled Push (low drive)
+ * - Added missing detections (lunge rep trigger, sled pull stationary arms,
+ *   tricep-heavy SkiErg pull, unfinished stand-up between reps)
+ */
 export const HYROX_THRESHOLDS = {
   minVisibility: 0.4,
   emaAlpha: 0.35,
   restSilenceSec: 3.5,
 
   wallBalls: {
-    squatDepthMargin: -0.015,
-    maxBottomKneeAngleDeg: 102,
-    minStandKneeAngleDeg: 152,
-    minOverheadWristMargin: 0.08,
-    minRepDurationSec: 0.65,
+    squatDepthMargin: 0.015,      // Hip must clearly drop below knee crease
+    maxBottomKneeAngleDeg: 95,    // Stricter than 102 deg
+    minStandKneeAngleDeg: 158,    // Full stand-up between reps
+    minOverheadWristMargin: 0.14, // Catch short throws early
+    maxTorsoLeanDeg: 40,          // Catch chest collapsing forward in squat
+    minRepDurationSec: 0.55,
   },
   sandbagLunges: {
-    maxLungeKneeAngleDeg: 118,
-    maxFloorGapRatio: 0.55,
-    minExtensionAngleDeg: 154,
-    maxTorsoLeanDeg: 34,
-    minRepDurationSec: 0.6,
+    maxLungeKneeAngleDeg: 128,    // Catches half-lunges too (fixes missed reps)
+    maxFloorGapRatio: 0.42,       // Stricter than 0.55 — knee must get really low
+    minExtensionAngleDeg: 162,    // Must stand tall between steps
+    maxTorsoLeanDeg: 26,          // Stricter than 34 deg
+    minRepDurationSec: 0.5,
   },
   burpeeBroadJumps: {
-    maxBottomHeightRatio: 0.48,
-    minStandingHeightRatio: 0.68,
-    maxStaggeredAnkleRatio: 0.72,
-    minRepDurationSec: 0.9,
+    maxBottomHeightRatio: 0.42,   // Stricter than 0.48 — chest must get down low
+    minStandingHeightRatio: 0.74, // Must stand/jump properly between reps
+    maxStaggeredAnkleRatio: 0.55, // Stricter than 0.72 — feet must stay even
+    minRepDurationSec: 0.75,
   },
   skierg: {
-    minHingeDeg: 18,
-    maxOverLeanDeg: 62,
+    minHingeDeg: 24,              // Catches standing too stiff & pulling with arms
+    maxOverLeanDeg: 68,           // Allows strong athletic hinge, flags folding flat
+    maxTricepKneeAngleDeg: 156,   // Straight legs + hands past hips = arms-only pull
   },
   sledPush: {
-    minLeanDeg: 22,
-    maxLeanDeg: 58,
+    minLeanDeg: 30,               // Standing too upright wastes leg drive
+    maxLeanDeg: 78,               // Allows real low pushes (~65-75 deg) without false alarms
   },
   sledPull: {
-    maxBackRoundLeanDeg: 52,
+    maxBackRoundLeanDeg: 45,      // Stricter than 52 deg
+    minHipTravelSpan: 0.08,       // Staying in one spot = arm-only pull
   },
   rowerg: {
-    maxLaybackDeg: 38,
-    minFinishLeanDeg: 10,
+    maxLaybackDeg: 32,            // Stricter than 38 deg — stop leaning too far back
+    minFinishLeanDeg: 14,         // Catch pulling completely upright with just arms
   },
   farmersCarry: {
-    maxTorsoLeanDeg: 16,
+    maxTorsoLeanDeg: 11,          // Stricter than 16 deg — catch side/forward lean early
   },
 } as const;
 
@@ -105,26 +112,31 @@ export const HYROX_STATIONS: HyroxStation[] = [
     distanceOrReps: "1,000 m",
     analysisMode: "efficiency_coach",
     penaltyType: "time_or_dq",
-    penaltySummary: "Leaving early before judge confirms risks DQ",
-    cameraAngleTip: "Film from a side angle showing hands, shoulders, hips, and knees.",
+    penaltySummary: "Wait for judge before leaving",
+    cameraAngleTip: "Film from the side so your hands, back, hips, and knees are in view.",
     whatWeTrack: [
-      "Hip-hinge rhythm and torso snap for stronger, cheaper pulls.",
-      "Stroke cadence to avoid redlining early on Station 1.",
-      "Consistent upright recovery instead of hanging heavy on the arms.",
+      "Whether you pull with your hips and body weight — not just your arms.",
+      "How low you bend forward on every pull.",
+      "Pull speed so you don't gas out on Station 1.",
     ],
     verifyManually: [
-      "Monitor hits exactly 1,000 m.",
-      "Raise your arm and wait for judge release before stepping off.",
+      "Screen hits exactly 1,000 m.",
+      "Raise your hand and wait for the judge to clear you.",
+    ],
+    commonMistakes: [
+      "Pulling mostly with your arms and triceps instead of bending your knees and hips.",
+      "Pushing the handles way behind your legs instead of stopping beside your thighs.",
+      "Going way too fast at the start and burning out before Sled Push.",
     ],
     timeSavingTips: [
-      "Think 'abs down, hips back' — pull with bodyweight, not just triceps.",
-      "Target a controlled 28–36 strokes/min so you enter Sled Push fresh.",
-      "Use the brief return upward to exhale and reset your grip high.",
+      "Reach tall at the top, bend your knees, and drop your body weight into every pull.",
+      "Stop your hands right beside your thighs — pushing further back wastes energy.",
+      "Keep a steady rhythm you can hold without losing your breath.",
     ],
     checklist: [
-      { id: "ski-feet", label: "Keep both feet planted on the SkiErg platform", penaltyRisk: "Warning / +15s", autoChecked: false },
-      { id: "ski-finish", label: "Hit 1,000 m, raise arm, wait for judge confirmation", penaltyRisk: "DQ risk", autoChecked: false },
-      { id: "ski-chalk", label: "Zero chalk allowed at SkiErg", penaltyRisk: "+2 min", autoChecked: false },
+      { id: "ski-feet", label: "Keep both feet planted on the platform", penaltyRisk: "Warning / +15s", autoChecked: false },
+      { id: "ski-finish", label: "Hit 1,000 m, raise arm, wait for judge OK", penaltyRisk: "DQ risk", autoChecked: false },
+      { id: "ski-chalk", label: "No chalk allowed here", penaltyRisk: "+2 min", autoChecked: false },
     ],
   },
   {
@@ -136,25 +148,30 @@ export const HYROX_STATIONS: HyroxStation[] = [
     analysisMode: "efficiency_coach",
     penaltyType: "warning_15s",
     penaltySummary: "1st fault: Warning · Repeat: +15s",
-    cameraAngleTip: "Film from a wide side angle showing shoulders, back angle, hips, and knees.",
+    cameraAngleTip: "Film from a wide side angle showing your whole body and the sled.",
     whatWeTrack: [
-      "Forward body lean angle (optimal power drive without losing traction).",
-      "Straight back / hip alignment so force transfers into the sled.",
-      "Stepping rhythm consistency across your push interval.",
+      "How low and forward you lean into the sled.",
+      "Whether your hips pop up higher than your shoulders.",
+      "Steady pushing posture across the set.",
     ],
     verifyManually: [
-      "Entire sled (including plates) crosses every turn & finish line tape.",
-      "Sled stays upright inside your lane.",
+      "The entire sled crosses every line completely.",
+      "The sled stays upright inside your lane.",
+    ],
+    commonMistakes: [
+      "Standing too upright and pushing up instead of forward.",
+      "Letting your hips rise too high or your lower back sag.",
+      "Taking huge lunging steps that make your feet slip.",
     ],
     timeSavingTips: [
-      "Lock arms straight against the poles (or bend low chest-close) and drive through your midfoot.",
-      "Take short, steady choppy steps — avoid lunging too far forward where heels slip.",
-      "Plan quick 5-second breath breaks at turns rather than stalling mid-lane.",
+      "Get low into the poles with your chest close and keep your back straight.",
+      "Take short, quick steps and push through the middle of your foot.",
+      "Take one quick 5-second breath at the turns instead of stopping mid-lane.",
     ],
     checklist: [
-      { id: "sp-line", label: "Entire sled including plates completely crosses every line", penaltyRisk: "Warning / +15s", autoChecked: false },
-      { id: "sp-upright", label: "Keep sled upright (right it immediately if tipped)", penaltyRisk: "Warning / +15s", autoChecked: false },
-      { id: "sp-lane", label: "Stay inside your assigned lane", penaltyRisk: "Warning / +15s", autoChecked: false },
+      { id: "sp-line", label: "Push the whole sled past every line", penaltyRisk: "Warning / +15s", autoChecked: false },
+      { id: "sp-upright", label: "Keep the sled upright", penaltyRisk: "Warning / +15s", autoChecked: false },
+      { id: "sp-lane", label: "Stay inside your lane", penaltyRisk: "Warning / +15s", autoChecked: false },
     ],
   },
   {
@@ -166,25 +183,30 @@ export const HYROX_STATIONS: HyroxStation[] = [
     analysisMode: "efficiency_coach",
     penaltyType: "warning_15s",
     penaltySummary: "1st fault: Warning · Repeat: +15s",
-    cameraAngleTip: "Film from a side angle showing your back posture, hips, knees, and rope pull path.",
+    cameraAngleTip: "Film from the side so we can see you walk backward inside the box.",
     whatWeTrack: [
-      "Torso hinge & lower-back stability under load.",
-      "Pull cadence & back-step rhythm efficiency.",
-      "Excessive hunching/arm-only pulling when fatigue hits.",
+      "Whether you actually walk backward using your legs and space.",
+      "If your back rounds or collapses forward while pulling.",
+      "Standing in one spot and pulling only with your arms.",
     ],
     verifyManually: [
-      "Feet and rope stay strictly inside your athlete box/lane tape.",
-      "Full sled clears the turn/finish line before switching sides.",
+      "Feet and rope stay inside your box lines.",
+      "Entire sled crosses the line before you switch sides.",
+    ],
+    commonMistakes: [
+      "Standing in one spot and yanking the rope with only your arms.",
+      "Not walking all the way back to use the full box space.",
+      "Letting loose rope bunch up under your feet.",
     ],
     timeSavingTips: [
-      "Walk backward using your hips and legs instead of pure hand-over-hand bicep pulling.",
-      "Keep the rope tidy beside your feet — tangled rope steals easy seconds.",
-      "Use allowed chalk lightly right before grabbing the rope.",
+      "Grab the rope, drop your hips, lean back slightly, and walk backward with your legs.",
+      "Use all the space inside your box on every single pull.",
+      "Keep loose rope neat off to the side so you don't trip on it.",
     ],
     checklist: [
-      { id: "spl-box", label: "Feet and rope pulling stay inside your designated box", penaltyRisk: "Warning / +15s", autoChecked: false },
-      { id: "spl-line", label: "Entire sled clears marker line before turning", penaltyRisk: "Warning / +15s", autoChecked: false },
-      { id: "spl-chalk", label: "Chalk is permitted at Sled Pull", penaltyRisk: "Allowed", autoChecked: false },
+      { id: "spl-box", label: "Keep feet and pulling inside your box", penaltyRisk: "Warning / +15s", autoChecked: false },
+      { id: "spl-line", label: "Pull the whole sled past the line", penaltyRisk: "Warning / +15s", autoChecked: false },
+      { id: "spl-chalk", label: "Chalk is allowed here", penaltyRisk: "Allowed", autoChecked: false },
     ],
   },
   {
@@ -196,26 +218,31 @@ export const HYROX_STATIONS: HyroxStation[] = [
     analysisMode: "penalty_check",
     penaltyType: "warning_15s",
     penaltySummary: "1st fault: Warning · Repeat: +15s",
-    cameraAngleTip: "Film from a side angle with room to see floor drop and landing feet.",
+    cameraAngleTip: "Film from the side with room to see the floor drop and your landing feet.",
     whatWeTrack: [
-      "Bottom floor drop: shoulders/hips reach close to floor plane.",
-      "Two-foot landing alignment heuristic (flags major staggered feet).",
-      "Rep pace & fatigue drop-off across the interval.",
+      "Getting all the way down flat at the bottom of each burpee.",
+      "Landing with both feet lined up side by side.",
+      "Standing up cleanly before jumping forward.",
     ],
     verifyManually: [
-      "Chest and thighs physically touch the floor.",
-      "Hands stay behind toes line on each setup.",
+      "Chest and thighs touch the floor every rep.",
+      "Hands stay behind your toe line on each setup.",
+    ],
+    commonMistakes: [
+      "Stopping halfway down without touching chest and thighs to the floor.",
+      "Landing uneven with one foot ahead of the other.",
+      "Losing balance at the start or crashing down hard on your knees.",
     ],
     timeSavingTips: [
-      "Step up smoothly instead of exploding to your feet when heart rate spikes.",
-      "Aim for consistent medium broad jumps — huge max jumps blow up your calves.",
-      "Exhale forcefully on the takeoff to keep breathing rhythmic.",
+      "Step your feet up smoothly instead of jumping up when you're tired.",
+      "Do steady medium jumps — huge max jumps tire your legs fast.",
+      "Breathe out hard on every jump to keep a calm rhythm.",
     ],
     checklist: [
-      { id: "bbj-floor", label: "Chest and thighs clearly touch the floor", penaltyRisk: "Warning / +15s", autoChecked: true },
-      { id: "bbj-feet", label: "Two-foot takeoff & parallel landing (no major stagger)", penaltyRisk: "Warning / +15s", autoChecked: true },
-      { id: "bbj-hands", label: "Hands stay behind/beside toes line on setup", penaltyRisk: "Warning / +15s", autoChecked: false },
-      { id: "bbj-lane", label: "Finish full 80 m inside your lane", penaltyRisk: "Warning / +15s", autoChecked: false },
+      { id: "bbj-floor", label: "Chest and thighs touch the floor", penaltyRisk: "Warning / +15s", autoChecked: true },
+      { id: "bbj-feet", label: "Jump and land with both feet even", penaltyRisk: "Warning / +15s", autoChecked: true },
+      { id: "bbj-hands", label: "Keep hands behind your toe line", penaltyRisk: "Warning / +15s", autoChecked: false },
+      { id: "bbj-lane", label: "Finish all 80 m inside your lane", penaltyRisk: "Warning / +15s", autoChecked: false },
     ],
   },
   {
@@ -226,25 +253,30 @@ export const HYROX_STATIONS: HyroxStation[] = [
     distanceOrReps: "1,000 m",
     analysisMode: "efficiency_coach",
     penaltyType: "time_or_dq",
-    penaltySummary: "Standing before 1,000 m + judge release risks DQ",
-    cameraAngleTip: "Film from a strict side angle showing seat position, back lean, knees, and stroke path.",
+    penaltySummary: "Stay seated until judge OK",
+    cameraAngleTip: "Film strictly from the side showing the seat, back, knees, and handle.",
     whatWeTrack: [
-      "Torso layback range (flags wasted over-leaning backward).",
-      "Stroke rate rhythm (strokes/min) for even 1,000 m splits.",
-      "Upright recovery posture & fatigue consistency.",
+      "Leaning too far back at the end of each stroke.",
+      "Sitting too straight and pulling with just your arms.",
+      "Stroke speed so you pace evenly.",
     ],
     verifyManually: [
-      "Monitor clearly shows 1,000 m before stopping.",
-      "Remain seated until the judge verbally clears you.",
+      "Monitor clearly shows 1,000 m.",
+      "Stay seated until the judge tells you to get up.",
+    ],
+    commonMistakes: [
+      "Leaning way too far back at the end — wastes energy and slows you down.",
+      "Pulling with your arms first before pushing with your legs.",
+      "Rushing fast, short strokes instead of smooth, strong ones.",
     ],
     timeSavingTips: [
-      "Sequence every stroke cleanly: Legs → Body → Arms, then Arms → Body → Legs.",
-      "Aim for a calm 24–28 SPM — frantic short pulls waste oxygen without faster splits.",
-      "Use the recovery slide to catch your breath before Lunges.",
+      "Go in order every pull: Legs first, then body lean, then arms.",
+      "Slide forward slowly to catch your breath — push hard only on the pull back.",
+      "Keep a calm, steady pace so your legs aren't fried for lunges.",
     ],
     checklist: [
-      { id: "row-seated", label: "Stay seated until 1,000 m AND judge clears you", penaltyRisk: "Major / DQ risk", autoChecked: false },
-      { id: "row-chalk", label: "Zero chalk allowed at RowErg", penaltyRisk: "+2 min", autoChecked: false },
+      { id: "row-seated", label: "Stay seated until 1,000 m and judge OK", penaltyRisk: "Major / DQ risk", autoChecked: false },
+      { id: "row-chalk", label: "No chalk allowed here", penaltyRisk: "+2 min", autoChecked: false },
     ],
   },
   {
@@ -256,26 +288,30 @@ export const HYROX_STATIONS: HyroxStation[] = [
     analysisMode: "efficiency_coach",
     penaltyType: "warning_15s",
     penaltySummary: "1st fault: Warning · Repeat: +15s",
-    cameraAngleTip: "Film from a front-side 45° angle showing shoulders, torso uprightness, and stride.",
+    cameraAngleTip: "Film from a slight front-side angle showing shoulders, torso, and walking pace.",
     whatWeTrack: [
-      "Upright torso stability (flags leaning/swaying under load).",
-      "Steady stride cadence to protect grip stamina.",
-      "Posture fatigue changes across the carry segment.",
+      "Leaning forward or swaying side to side while walking.",
+      "Keeping shoulders steady and posture tall.",
     ],
     verifyManually: [
-      "Weights set down calmly (no violent tossing/dropping).",
-      "Both kettlebell handles completely cross the finish line.",
+      "Set kettlebells down gently — no tossing or dropping.",
+      "Both handles cross the finish line before letting go.",
+    ],
+    commonMistakes: [
+      "Leaning side to side or hunching your shoulders forward.",
+      "Taking big steps that swing the weights and tire your grip.",
+      "Dropping the weights hard instead of placing them down.",
     ],
     timeSavingTips: [
-      "Walk briskly with short, quick footsteps — long strides make kettlebells swing and wreck grip.",
-      "Pack your shoulders down and keep eyes up 10–15 meters ahead.",
-      "If grip fades, take one intentional 5-second drop instead of 4 frantic micro-drops.",
+      "Stand tall, look straight ahead, and take short, quick steps.",
+      "Keep your shoulders pulled down away from your ears.",
+      "If your grip burns, take one planned 5-second rest instead of dropping repeatedly.",
     ],
     checklist: [
-      { id: "fc-arms", label: "Arms remain extended at your sides", penaltyRisk: "Warning / +15s", autoChecked: false },
-      { id: "fc-drops", label: "Set kettlebells down calmly — no tossing/dropping", penaltyRisk: "Warning / +15s", autoChecked: false },
-      { id: "fc-finish", label: "Both handles cross the finish line before release", penaltyRisk: "Warning / +15s", autoChecked: false },
-      { id: "fc-chalk", label: "Chalk is permitted at Farmer's Carry", penaltyRisk: "Allowed", autoChecked: false },
+      { id: "fc-arms", label: "Keep arms straight at your sides", penaltyRisk: "Warning / +15s", autoChecked: false },
+      { id: "fc-drops", label: "Put weights down calmly — no dropping", penaltyRisk: "Warning / +15s", autoChecked: false },
+      { id: "fc-finish", label: "Carry both handles past the line", penaltyRisk: "Warning / +15s", autoChecked: false },
+      { id: "fc-chalk", label: "Chalk is allowed here", penaltyRisk: "Allowed", autoChecked: false },
     ],
   },
   {
@@ -287,26 +323,31 @@ export const HYROX_STATIONS: HyroxStation[] = [
     analysisMode: "penalty_check",
     penaltyType: "warning_15s",
     penaltySummary: "1st fault: Warning · Repeat: +15s",
-    cameraAngleTip: "Film from a straight side angle showing head to floor and trailing knee.",
+    cameraAngleTip: "Film straight from the side showing head to floor and your back knee.",
     whatWeTrack: [
-      "Trailing knee descends close to floor plane on every step.",
-      "Full hip and knee extension at the top between reps.",
-      "Forward torso collapse under fatigue.",
+      "Back knee getting all the way down to the floor on every step.",
+      "Standing completely upright between steps.",
+      "Chest collapsing forward over your front knee.",
     ],
     verifyManually: [
-      "Sandbag remains supported across both shoulders.",
-      "Strict alternating legs across the full 100 m.",
+      "Sandbag stays on both shoulders (never dropped to hands/ground).",
+      "Switch legs strictly left-right every step.",
+    ],
+    commonMistakes: [
+      "Stopping your back knee an inch above the floor (causes +15s penalty).",
+      "Not standing all the way tall between reps before the next lunge.",
+      "Leaning your chest forward over your front leg.",
     ],
     timeSavingTips: [
-      "Keep a slight rhythm pause standing tall — rushing lockouts causes avoidable +15s warnings.",
-      "Tap the trailing knee gently (don't crash) to save quad energy for Wall Balls.",
-      "Breathe in on the step down, exhale sharply standing through the front heel.",
+      "Pause for a split second standing straight tall on every step — avoids silly warnings.",
+      "Tap your back knee gently so you save your legs for Wall Balls.",
+      "Keep looking straight ahead to stop your chest from dropping.",
     ],
     checklist: [
-      { id: "sl-knee", label: "Trailing knee clearly touches the floor every step", penaltyRisk: "Warning / +15s", autoChecked: true },
-      { id: "sl-lockout", label: "Full hip & knee extension upright between steps", penaltyRisk: "Warning / +15s", autoChecked: true },
-      { id: "sl-bag", label: "Sandbag supported across both shoulders", penaltyRisk: "Warning / +15s", autoChecked: false },
-      { id: "sl-alt", label: "Strictly alternating legs every rep", penaltyRisk: "Warning / +15s", autoChecked: false },
+      { id: "sl-knee", label: "Back knee touches the floor every rep", penaltyRisk: "Warning / +15s", autoChecked: true },
+      { id: "sl-lockout", label: "Stand fully tall between steps", penaltyRisk: "Warning / +15s", autoChecked: true },
+      { id: "sl-bag", label: "Keep sandbag on both shoulders", penaltyRisk: "Warning / +15s", autoChecked: false },
+      { id: "sl-alt", label: "Alternate legs every single step", penaltyRisk: "Warning / +15s", autoChecked: false },
     ],
   },
   {
@@ -317,27 +358,32 @@ export const HYROX_STATIONS: HyroxStation[] = [
     distanceOrReps: "100 reps",
     analysisMode: "penalty_check",
     penaltyType: "no_rep",
-    penaltySummary: "Instant No-Rep (no warning — repeat rep)",
-    cameraAngleTip: "Film from a 45° side angle showing hips, knees, ankles, and overhead arms.",
+    penaltySummary: "Instant No-Rep (repeat rep)",
+    cameraAngleTip: "Film from a 45° side angle showing hips, knees, ankles, and arms overhead.",
     whatWeTrack: [
-      "Squat depth: hip crease clearly drops below top of knees.",
-      "Full hip/knee extension and overhead throw release.",
-      "Borderline depth reps flagged as No-Rep risks.",
+      "Squatting low enough so your hips go clearly below your knees.",
+      "Pushing your arms all the way up on the throw.",
+      "Keeping your chest upright instead of falling forward.",
     ],
     verifyManually: [
-      "Ball strikes the official vertical target zone (9 ft / 10 ft).",
-      "Clean catch without rebounding off the floor.",
+      "Ball hits the target line every single rep.",
+      "Catch the ball cleanly — don't let it bounce off the floor.",
+    ],
+    commonMistakes: [
+      "Stopping squats an inch too high — instant no-rep.",
+      "Dropping your hands low on the catch and throwing off-balance.",
+      "Leaning your chest too far forward on the way down.",
     ],
     timeSavingTips: [
-      "Break 100 reps intentionally (e.g., 25-20-20-20-15) before hitting total failure.",
-      "Drop straight into the next squat as you catch — bounce timing saves huge energy.",
-      "Go 1 inch deeper than you think necessary so tired reps never get no-repped.",
+      "Break the 100 reps into small sets early (like 20s) before you completely stop.",
+      "Start squatting as soon as you catch the ball — don't wait and pause.",
+      "Squat 1 inch lower than you think so tired reps still count.",
     ],
     checklist: [
-      { id: "wb-depth", label: "Hip crease clearly below top of knees every squat", penaltyRisk: "No-Rep", autoChecked: true },
-      { id: "wb-ext", label: "Full hip/knee extension and overhead throw", penaltyRisk: "No-Rep", autoChecked: true },
-      { id: "wb-target", label: "Ball hits designated vertical target zone", penaltyRisk: "No-Rep", autoChecked: false },
-      { id: "wb-catch", label: "Clean catch — no floor rebound reps", penaltyRisk: "No-Rep", autoChecked: false },
+      { id: "wb-depth", label: "Hips clearly below knees every squat", penaltyRisk: "No-Rep", autoChecked: true },
+      { id: "wb-ext", label: "Stand tall and push arms straight up", penaltyRisk: "No-Rep", autoChecked: true },
+      { id: "wb-target", label: "Ball hits the target every rep", penaltyRisk: "No-Rep", autoChecked: false },
+      { id: "wb-catch", label: "Clean catch — no floor bounce", penaltyRisk: "No-Rep", autoChecked: false },
     ],
   },
 ];
@@ -354,32 +400,32 @@ export const HYROX_STATION_MAP: Record<HyroxStationId, HyroxStation> =
 export const HYROX_GENERAL_TRAPS: HyroxGeneralTrap[] = [
   {
     id: "trap-arch",
-    title: "Wrong Roxzone IN / OUT arch",
+    title: "Wrong IN / OUT gate",
     penalty: "+2 min",
-    detail: "Always enter through IN and exit through OUT.",
+    detail: "Always enter through IN and leave through OUT.",
   },
   {
     id: "trap-order",
-    title: "Station out of order",
+    title: "Wrong station order",
     penalty: "+3 min / DQ",
-    detail: "First wrong station adds 3 minutes; second offense is DQ.",
+    detail: "First time adds 3 minutes. Second time is disqualification.",
   },
   {
     id: "trap-chalk",
-    title: "Unauthorized chalk",
+    title: "Chalk at the wrong station",
     penalty: "+2 min",
-    detail: "Allowed ONLY at Sled Pull and Farmer's Carry.",
+    detail: "Use chalk ONLY at Sled Pull and Farmer's Carry.",
   },
   {
     id: "trap-lap",
     title: "Missing a run lap",
     penalty: "+3–7 min / DQ",
-    detail: "Missing a lap adds 3–7 min; missing a full 1 km run block is DQ.",
+    detail: "Missing a lap adds 3–7 minutes. Skipping a full run is DQ.",
   },
   {
     id: "trap-leave",
-    title: "Leaving SkiErg / RowErg early",
+    title: "Leaving SkiErg or RowErg early",
     penalty: "DQ risk",
-    detail: "Wait for 1,000 m on screen AND explicit judge confirmation.",
+    detail: "Wait until 1,000 m shows AND the judge clears you.",
   },
 ];

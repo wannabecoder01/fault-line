@@ -1,7 +1,7 @@
 /**
- * Pure TypeScript BlazePose analyzer covering ALL 8 HYROX stations:
- * - Penalty-check mode: Wall Balls, Sandbag Lunges, Burpee Broad Jumps
- * - Efficiency & pacing mode: SkiErg, Sled Push, Sled Pull, RowErg, Farmer's Carry
+ * Pure TypeScript BlazePose analyzer covering ALL 8 HYROX stations.
+ * Uses simple, everyday gym language and critical fault detection calibrated
+ * from real iPhone test sessions across all 8 stations.
  */
 
 import {
@@ -59,6 +59,27 @@ export interface HyroxSessionSummary {
   topIssues: Array<{ faultCode: string; count: number; fix: string }>;
   efficiencyTips: string[];
 }
+
+export const FAULT_LABELS: Record<string, string> = {
+  shallow_squat: "Not squatting low enough",
+  low_throw: "Short throw (arms not straight up)",
+  chest_drop_squat: "Chest leaning forward",
+  knee_not_low: "Back knee too high",
+  torso_collapse: "Chest leaning forward",
+  incomplete_lockout: "Not standing tall between steps",
+  incomplete_drop: "Chest not low enough on floor",
+  staggered_feet: "Uneven foot landing",
+  over_hinge: "Bending too far forward",
+  arm_dominant_ski: "Pulling mostly with arms",
+  tricep_push_ski: "Hands pushing behind legs (straight knees)",
+  upright_push: "Standing too upright on sled",
+  high_hip_push: "Hips too high / flat collapse",
+  back_collapse_pull: "Back rounding / hunching forward",
+  stationary_arm_pull: "Staying in one spot (arms only)",
+  excess_layback: "Leaning too far back",
+  too_upright_row: "Not leaning back slightly at finish",
+  carry_sway: "Leaning or swaying while walking",
+};
 
 export const SKELETON_CONNECTIONS: Array<[number, number]> = [
   [11, 12],
@@ -224,6 +245,7 @@ export class HyroxSessionAnalyzer {
   private repStartTime = 0;
   private minHipKneeDeltaInRep = -1;
   private minBottomKneeAngle = 180;
+  private maxKneeAngleBetweenReps = 0;
   private maxOverheadWristMargin = -1;
   private maxTorsoLeanInRep = 0;
   private maxFloorGapRatio = 999;
@@ -231,13 +253,17 @@ export class HyroxSessionAnalyzer {
   private maxStaggerRatioInRep = 0;
   private standingTorsoBaseline: number | null = null;
 
-  // Efficiency & pacing trackers (for the 5 tape/monitor stations)
+  // Efficiency & pacing trackers
   private leanSamples: number[] = [];
+  private hipXMin = 1;
+  private hipXMax = 0;
+  private firstActiveTime: number | null = null;
   private cycleTimestamps: number[] = [];
   private inStrokeDown = false;
+  private totalActiveFrames = 0;
   private efficiencyWarnings = new Map<string, { count: number; fix: string }>();
 
-  private lastCue = "Step into frame so your movement is clearly visible.";
+  private lastCue = "Step back so your whole body fits in the frame.";
   private lastPhase = "Waiting";
 
   constructor(station: HyroxStationId) {
@@ -255,8 +281,12 @@ export class HyroxSessionAnalyzer {
     this.repStartTime = 0;
     this.standingTorsoBaseline = null;
     this.leanSamples = [];
+    this.hipXMin = 1;
+    this.hipXMax = 0;
+    this.firstActiveTime = null;
     this.cycleTimestamps = [];
     this.inStrokeDown = false;
+    this.totalActiveFrames = 0;
     this.efficiencyWarnings.clear();
     this.resetRepTrackers();
     this.lastCue = HYROX_STATION_MAP[this.station].cameraAngleTip;
@@ -299,11 +329,11 @@ export class HyroxSessionAnalyzer {
       return this.buildMetrics(
         "Step back",
         "Frame",
-        "Need torso",
+        "Need body",
         "Pace",
         "—",
         false,
-        "Step back slightly so your shoulders, hips, and legs are clearly in frame.",
+        "Step back a bit so your shoulders, hips, and legs are clearly in view.",
       );
     }
 
@@ -321,6 +351,10 @@ export class HyroxSessionAnalyzer {
       isVisible(side.knee, 0.25) && isVisible(side.ankle, 0.25)
         ? angleDeg(side.hip, side.knee, side.ankle)
         : null;
+    const currentElbowAngle =
+      isVisible(side.elbow, 0.25) && isVisible(side.wrist, 0.25)
+        ? angleDeg(side.shoulder, side.elbow, side.wrist)
+        : null;
     const hipKneeDelta = isVisible(side.knee, 0.25) ? midHip.y - side.knee.y : -0.2;
     const torsoLeanDeg = torsoLeanFromVertical(midShoulder, midHip);
     const wristOverheadMargin = isVisible(side.wrist, 0.25)
@@ -333,9 +367,10 @@ export class HyroxSessionAnalyzer {
 
     if (this.prevHipY !== null) {
       const motion = Math.abs(midHip.y - this.prevHipY);
-      if (motion > 0.006) {
+      if (motion > 0.0045) {
         this.intervalState = "ACTIVE_SET";
         this.lastMotionTime = timestampSec;
+        if (this.firstActiveTime === null) this.firstActiveTime = timestampSec;
       } else if (
         this.intervalState === "ACTIVE_SET" &&
         timestampSec - this.lastMotionTime > HYROX_THRESHOLDS.restSilenceSec
@@ -345,22 +380,28 @@ export class HyroxSessionAnalyzer {
     }
     this.prevHipY = midHip.y;
 
+    if (this.intervalState === "ACTIVE_SET") {
+      this.totalActiveFrames += 1;
+      this.hipXMin = Math.min(this.hipXMin, midHip.x);
+      this.hipXMax = Math.max(this.hipXMax, midHip.x);
+    }
+
     let liveFault = false;
     let phaseLabel = this.lastPhase;
     let pLabel = "Metric";
     let pVal = "—";
-    let sLabel = "Cadence";
+    let sLabel = "Speed";
     let sVal = "—";
 
     if (this.station === "wall-balls") {
       const cfg = HYROX_THRESHOLDS.wallBalls;
-      pLabel = "Knee angle";
+      pLabel = "Knee bend";
       pVal = currentKneeAngle ? `${Math.round(currentKneeAngle)}°` : "—";
-      sLabel = "Penalty";
-      sVal = `${this.reps.filter((r) => r.outcome === "risk").length} no-rep`;
+      sLabel = "No-reps";
+      sVal = `${this.reps.filter((r) => r.outcome === "risk").length}`;
 
       const isDescending =
-        (currentKneeAngle !== null && currentKneeAngle < 125) || hipKneeDelta > -0.09;
+        (currentKneeAngle !== null && currentKneeAngle < 130) || hipKneeDelta > -0.09;
       if (wristOverheadMargin !== null) {
         this.maxOverheadWristMargin = Math.max(this.maxOverheadWristMargin, wristOverheadMargin);
       }
@@ -371,31 +412,38 @@ export class HyroxSessionAnalyzer {
           this.repStartTime = timestampSec;
           this.minHipKneeDeltaInRep = hipKneeDelta;
           this.minBottomKneeAngle = currentKneeAngle ?? 180;
+          this.maxTorsoLeanInRep = torsoLeanDeg;
         } else {
           this.minHipKneeDeltaInRep = Math.max(this.minHipKneeDeltaInRep, hipKneeDelta);
+          this.maxTorsoLeanInRep = Math.max(this.maxTorsoLeanInRep, torsoLeanDeg);
           if (currentKneeAngle !== null) {
             this.minBottomKneeAngle = Math.min(this.minBottomKneeAngle, currentKneeAngle);
           }
         }
-        phaseLabel = hipKneeDelta >= cfg.squatDepthMargin ? "Depth OK" : "Drop deeper";
-        liveFault = hipKneeDelta < cfg.squatDepthMargin;
+        phaseLabel = hipKneeDelta >= cfg.squatDepthMargin ? "Good depth" : "Go lower";
+        liveFault =
+          hipKneeDelta < cfg.squatDepthMargin || torsoLeanDeg > cfg.maxTorsoLeanDeg;
       } else if (
         this.inRepBottom &&
         (currentKneeAngle === null || currentKneeAngle >= cfg.minStandKneeAngleDeg)
       ) {
         if (timestampSec - this.repStartTime >= cfg.minRepDurationSec) {
           const hitDepth =
-            this.minHipKneeDeltaInRep >= cfg.squatDepthMargin ||
+            this.minHipKneeDeltaInRep >= cfg.squatDepthMargin &&
             this.minBottomKneeAngle <= cfg.maxBottomKneeAngleDeg;
           const hitOverhead = this.maxOverheadWristMargin >= cfg.minOverheadWristMargin;
+          const chestDropped = this.maxTorsoLeanInRep > cfg.maxTorsoLeanDeg;
           let faultCode: string | null = null;
-          let message = "Clean squat depth and overhead extension.";
+          let message = "Good rep. Keep squatting deep and pushing straight up.";
           if (!hitDepth) {
             faultCode = "shallow_squat";
-            message = "Hip crease stayed above the knee — drop 2–3 inches deeper to prevent a no-rep.";
+            message = "Squat lower. Get your hips below your knees so the rep counts.";
+          } else if (chestDropped) {
+            faultCode = "chest_drop_squat";
+            message = "Keep your chest up when you squat. Don't bend forward.";
           } else if (!hitOverhead && this.maxOverheadWristMargin > -0.5) {
             faultCode = "low_throw";
-            message = "Drive arms fully overhead on release so the ball hits the target zone.";
+            message = "Push your arms all the way straight up when you throw the ball.";
           }
           const outcome: RepOutcome = faultCode ? "risk" : "clean";
           this.reps.push({
@@ -405,22 +453,22 @@ export class HyroxSessionAnalyzer {
             penaltyLabel: outcome === "clean" ? "Clean" : "No-Rep Risk",
             faultCode,
             message,
-            keyMetricLabel: `Min knee ${Math.round(this.minBottomKneeAngle)}°`,
+            keyMetricLabel: `Knee ${Math.round(this.minBottomKneeAngle)}°`,
           });
           this.lastCue = message;
           liveFault = outcome === "risk";
-          phaseLabel = outcome === "clean" ? "Clean rep" : "No-rep risk";
+          phaseLabel = outcome === "clean" ? "Clean rep" : "Fix form";
         }
         this.inRepBottom = false;
         this.resetRepTrackers();
       } else {
-        phaseLabel = this.intervalState === "ACTIVE_SET" ? "Catch / Drive" : "Idle";
+        phaseLabel = this.intervalState === "ACTIVE_SET" ? "Throw / Catch" : "Ready";
       }
     } else if (this.station === "sandbag-lunges") {
       const cfg = HYROX_THRESHOLDS.sandbagLunges;
-      pLabel = "Torso lean";
+      pLabel = "Back lean";
       pVal = `${Math.round(torsoLeanDeg)}°`;
-      sLabel = "Est. penalty";
+      sLabel = "Penalty";
       sVal = `+${this.getEstimatedPenaltySec()}s`;
 
       const bottomAnkleY = Math.max(pose[27]?.y ?? side.ankle.y, pose[28]?.y ?? side.ankle.y);
@@ -429,6 +477,10 @@ export class HyroxSessionAnalyzer {
       const inLunge =
         (currentKneeAngle !== null && currentKneeAngle <= cfg.maxLungeKneeAngleDeg) ||
         floorGapRatio < 0.72;
+
+      if (!inLunge && currentKneeAngle !== null) {
+        this.maxKneeAngleBetweenReps = Math.max(this.maxKneeAngleBetweenReps, currentKneeAngle);
+      }
 
       if (inLunge) {
         if (!this.inRepBottom) {
@@ -444,61 +496,70 @@ export class HyroxSessionAnalyzer {
             this.minBottomKneeAngle = Math.min(this.minBottomKneeAngle, currentKneeAngle);
           }
         }
-        phaseLabel = this.maxFloorGapRatio <= cfg.maxFloorGapRatio ? "Knee low OK" : "Lower back knee";
+        phaseLabel =
+          this.maxFloorGapRatio <= cfg.maxFloorGapRatio ? "Knee low OK" : "Lower back knee";
         liveFault =
           this.maxTorsoLeanInRep > cfg.maxTorsoLeanDeg ||
           floorGapRatio > cfg.maxFloorGapRatio;
       } else if (
         this.inRepBottom &&
-        (currentKneeAngle === null || currentKneeAngle >= cfg.minExtensionAngleDeg)
+        (currentKneeAngle === null || currentKneeAngle >= cfg.minExtensionAngleDeg - 10)
       ) {
         if (timestampSec - this.repStartTime >= cfg.minRepDurationSec) {
           let faultCode: string | null = null;
-          let message = "Clean knee depth and upright lockout.";
+          let message = "Good step. Keep standing tall between every lunge.";
+          const missedStandTall =
+            this.reps.length > 0 &&
+            this.maxKneeAngleBetweenReps > 0 &&
+            this.maxKneeAngleBetweenReps < cfg.minExtensionAngleDeg;
+
           if (this.maxFloorGapRatio > cfg.maxFloorGapRatio) {
             faultCode = "knee_not_low";
-            message = "Trailing knee stopped short of the floor line — touch cleanly to avoid +15s.";
+            message = "Touch your back knee all the way to the floor to avoid +15s.";
           } else if (this.maxTorsoLeanInRep > cfg.maxTorsoLeanDeg) {
             faultCode = "torso_collapse";
-            message = "Chest pitched forward — stay tall so hips extend fully between steps.";
+            message = "Keep your chest up. Don't fold forward over your front leg.";
+          } else if (missedStandTall) {
+            faultCode = "incomplete_lockout";
+            message = "Stand all the way tall before taking your next step.";
           }
+
           const outcome: RepOutcome = faultCode ? "risk" : "clean";
           this.reps.push({
             repNumber: this.reps.length + 1,
             timestampSec,
             outcome,
-            penaltyLabel: outcome === "clean" ? "Clean" : "Warning / +15s Risk",
+            penaltyLabel: outcome === "clean" ? "Clean" : "+15s Risk",
             faultCode,
             message,
             keyMetricLabel: `Lean ${Math.round(this.maxTorsoLeanInRep)}°`,
           });
           this.lastCue = message;
           liveFault = outcome === "risk";
-          phaseLabel = outcome === "clean" ? "Step clean" : "Penalty risk";
+          phaseLabel = outcome === "clean" ? "Clean step" : "Penalty risk";
+          this.maxKneeAngleBetweenReps = 0;
         }
         this.inRepBottom = false;
         this.resetRepTrackers();
       } else {
-        phaseLabel = this.intervalState === "ACTIVE_SET" ? "Lockout / Step" : "Idle";
+        phaseLabel = this.intervalState === "ACTIVE_SET" ? "Step / Stand" : "Ready";
       }
     } else if (this.station === "burpee-broad-jumps") {
       const cfg = HYROX_THRESHOLDS.burpeeBroadJumps;
       const bodyHeight = Math.max(0.1, Math.abs((side.ankle.y ?? 1) - midShoulder.y));
-      if (
-        this.standingTorsoBaseline === null ||
-        (torsoLeanDeg < 22 && bodyHeight > this.standingTorsoBaseline * 0.92)
-      ) {
+      // Only lock baseline from upright frames so clips starting on the floor don't skew it.
+      if (torsoLeanDeg < 28 && bodyHeight > (this.standingTorsoBaseline ?? 0) * 0.92) {
         this.standingTorsoBaseline = Math.max(this.standingTorsoBaseline ?? 0, bodyHeight);
       }
       const baseline = this.standingTorsoBaseline || Math.max(bodyHeight, 0.35);
       const shoulderFloorRatio = Math.min(1.2, bodyHeight / baseline);
 
-      pLabel = "Height ratio";
+      pLabel = "Drop";
       pVal = `${Math.round(shoulderFloorRatio * 100)}%`;
-      sLabel = "Est. penalty";
+      sLabel = "Penalty";
       sVal = `+${this.getEstimatedPenaltySec()}s`;
 
-      const nearFloor = shoulderFloorRatio <= cfg.maxBottomHeightRatio || torsoLeanDeg >= 58;
+      const nearFloor = shoulderFloorRatio <= cfg.maxBottomHeightRatio || torsoLeanDeg >= 55;
       if (nearFloor) {
         if (!this.inRepBottom) {
           this.inRepBottom = true;
@@ -511,51 +572,50 @@ export class HyroxSessionAnalyzer {
             this.maxStaggerRatioInRep = Math.max(this.maxStaggerRatioInRep, ankleStaggerRatio);
           }
         }
-        phaseLabel = "Floor drop";
+        phaseLabel = "On floor";
       } else if (
         this.inRepBottom &&
         shoulderFloorRatio >= cfg.minStandingHeightRatio
       ) {
         if (timestampSec - this.repStartTime >= cfg.minRepDurationSec) {
           let faultCode: string | null = null;
-          let message = "Solid floor drop and two-foot jump transition.";
-          if (this.minShoulderHeightRatio > cfg.maxBottomHeightRatio + 0.12) {
+          let message = "Good rep. Keep your feet even when you land.";
+          if (this.minShoulderHeightRatio > cfg.maxBottomHeightRatio + 0.1) {
             faultCode = "incomplete_drop";
-            message = "Chest stayed high at the bottom — get chest & thighs down cleanly.";
+            message = "Get lower. Touch your chest and legs flat to the floor.";
           } else if (this.maxStaggerRatioInRep > cfg.maxStaggeredAnkleRatio) {
             faultCode = "staggered_feet";
-            message = "Uneven foot landing detected — keep both feet level/parallel to avoid +15s.";
+            message = "Land with both feet side by side — not one foot in front.";
           }
           const outcome: RepOutcome = faultCode ? "risk" : "clean";
           this.reps.push({
             repNumber: this.reps.length + 1,
             timestampSec,
             outcome,
-            penaltyLabel: outcome === "clean" ? "Clean" : "Warning / +15s Risk",
+            penaltyLabel: outcome === "clean" ? "Clean" : "+15s Risk",
             faultCode,
             message,
             keyMetricLabel: `Drop ${Math.round(this.minShoulderHeightRatio * 100)}%`,
           });
           this.lastCue = message;
           liveFault = outcome === "risk";
-          phaseLabel = outcome === "clean" ? "Jump clean" : "Penalty risk";
+          phaseLabel = outcome === "clean" ? "Clean jump" : "Penalty risk";
         }
         this.inRepBottom = false;
         this.resetRepTrackers();
       } else {
-        phaseLabel = this.intervalState === "ACTIVE_SET" ? "Jump / Reset" : "Idle";
+        phaseLabel = this.intervalState === "ACTIVE_SET" ? "Jump / Reset" : "Ready";
       }
     } else {
-      // Efficiency & pacing coach for SkiErg, Sled Push, Sled Pull, RowErg, Farmer's Carry
       this.leanSamples.push(torsoLeanDeg);
       if (this.leanSamples.length > 40) this.leanSamples.shift();
       const avgLean = Math.round(
         this.leanSamples.reduce((a, b) => a + b, 0) / this.leanSamples.length,
       );
 
-      pLabel = "Torso angle";
+      pLabel = "Back lean";
       pVal = `${Math.round(torsoLeanDeg)}°`;
-      sLabel = "Cadence";
+      sLabel = "Speed";
 
       if (this.station === "skierg") {
         const cfg = HYROX_THRESHOLDS.skierg;
@@ -567,82 +627,117 @@ export class HyroxSessionAnalyzer {
         }
         const spm = this.computeCadencePerMin(timestampSec);
         sVal = spm > 0 ? `${spm} spm` : "Tracking";
+
+        const handsBelowHips = isVisible(side.wrist, 0.25) && side.wrist.y > midHip.y + 0.03;
+        const straightLegs =
+          currentKneeAngle !== null && currentKneeAngle > cfg.maxTricepKneeAngleDeg;
+
         if (torsoLeanDeg > cfg.maxOverLeanDeg) {
           liveFault = true;
-          phaseLabel = "Over-hinge";
-          this.lastCue = "Hinging too low wastes recovery energy — snap down cleanly, finish beside thighs.";
+          phaseLabel = "Too low";
+          this.lastCue = "Don't fold all the way down. Pull straight to your hips and stop.";
           this.flagEfficiencyIssue("over_hinge", this.lastCue);
+        } else if (
+          handsBelowHips &&
+          straightLegs &&
+          currentElbowAngle !== null &&
+          currentElbowAngle > 145
+        ) {
+          liveFault = true;
+          phaseLabel = "Too much arms";
+          this.lastCue = "Bend your knees and drop your body weight — stop pushing handles far behind your legs.";
+          this.flagEfficiencyIssue("tricep_push_ski", this.lastCue);
         } else if (avgLean < cfg.minHingeDeg && this.intervalState === "ACTIVE_SET") {
-          phaseLabel = "Use more hips";
-          this.lastCue = "Stay tall then hinge your hips down to engage lats and save your arms.";
+          liveFault = true;
+          phaseLabel = "Bend hips";
+          this.lastCue = "Stop pulling with just your arms. Bend your knees and hips on every pull.";
           this.flagEfficiencyIssue("arm_dominant_ski", this.lastCue);
         } else {
-          phaseLabel = "Strong rhythm";
-          this.lastCue = "Smooth hinge snap — remember to wait for judge release at 1,000 m.";
+          phaseLabel = "Good rhythm";
+          this.lastCue = "Looks solid. Remember to stop your hands beside your thighs and wait for the judge at 1,000 m.";
         }
       } else if (this.station === "sled-push") {
         const cfg = HYROX_THRESHOLDS.sledPush;
         sLabel = "Avg lean";
         sVal = `${avgLean}°`;
-        if (torsoLeanDeg < cfg.minLeanDeg && this.intervalState === "ACTIVE_SET") {
+        if (midHip.y < midShoulder.y - 0.01) {
+          liveFault = true;
+          phaseLabel = "Hips too high";
+          this.lastCue = "Drop your hips down below your shoulders and keep your back flat.";
+          this.flagEfficiencyIssue("high_hip_push", this.lastCue);
+        } else if (torsoLeanDeg < cfg.minLeanDeg && this.intervalState === "ACTIVE_SET") {
           liveFault = true;
           phaseLabel = "Too upright";
-          this.lastCue = "Lean lower into the sled so your legs drive forward instead of pushing upward.";
+          this.lastCue = "Get lower and lean forward into the sled so your legs do the work.";
           this.flagEfficiencyIssue("upright_push", this.lastCue);
         } else if (torsoLeanDeg > cfg.maxLeanDeg) {
           liveFault = true;
-          phaseLabel = "Hips too high";
-          this.lastCue = "Avoid collapsing flat — keep spine rigid with short choppy midfoot steps.";
+          phaseLabel = "Drop chest";
+          this.lastCue = "Keep your back flat and hips down. Take short, fast steps.";
           this.flagEfficiencyIssue("high_hip_push", this.lastCue);
         } else {
-          phaseLabel = "Power drive";
-          this.lastCue = "Strong drive angle — push every plate cleanly past the line tape.";
+          phaseLabel = "Good push";
+          this.lastCue = "Strong angle. Keep steps short and push the whole sled past the line.";
         }
       } else if (this.station === "sled-pull") {
         const cfg = HYROX_THRESHOLDS.sledPull;
         sLabel = "Avg lean";
         sVal = `${avgLean}°`;
-        if (torsoLeanDeg > cfg.maxBackRoundLeanDeg) {
+        const hipTravel = this.hipXMax - this.hipXMin;
+        const activeDuration =
+          this.firstActiveTime !== null ? timestampSec - this.firstActiveTime : 0;
+
+        if (activeDuration > 2.5 && hipTravel < cfg.minHipTravelSpan) {
           liveFault = true;
-          phaseLabel = "Lean back too far";
-          this.lastCue = "Keep your core braced and walk backward with legs rather than collapsing your back.";
+          phaseLabel = "Walk back";
+          this.lastCue = "You're staying in one spot and pulling only with your arms. Walk backward using your legs.";
+          this.flagEfficiencyIssue("stationary_arm_pull", this.lastCue);
+        } else if (torsoLeanDeg > cfg.maxBackRoundLeanDeg) {
+          liveFault = true;
+          phaseLabel = "Chest up";
+          this.lastCue = "Keep your back straight and chest up. Walk back with your legs.";
           this.flagEfficiencyIssue("back_collapse_pull", this.lastCue);
         } else {
           phaseLabel = "Steady pull";
-          this.lastCue = "Good posture — stay inside your box and keep spare rope tidy.";
+          this.lastCue = "Good pull. Use the full box space and keep loose rope away from your feet.";
         }
       } else if (this.station === "rowerg") {
         const cfg = HYROX_THRESHOLDS.rowerg;
-        if (torsoLeanDeg > 20 && !this.inStrokeDown) {
+        if (torsoLeanDeg > 18 && !this.inStrokeDown) {
           this.inStrokeDown = true;
           this.cycleTimestamps.push(timestampSec);
-        } else if (torsoLeanDeg < 12 && this.inStrokeDown) {
+        } else if (torsoLeanDeg < 11 && this.inStrokeDown) {
           this.inStrokeDown = false;
         }
         const spm = this.computeCadencePerMin(timestampSec);
         sVal = spm > 0 ? `${spm} spm` : "Tracking";
+
         if (torsoLeanDeg > cfg.maxLaybackDeg) {
           liveFault = true;
-          phaseLabel = "Excess layback";
-          this.lastCue = "Avoid leaning too far back at the finish — stop near 11 o'clock for quicker recovery.";
+          phaseLabel = "Too far back";
+          this.lastCue = "Don't lean way back at the end. Sit up sooner so you recover faster.";
           this.flagEfficiencyIssue("excess_layback", this.lastCue);
+        } else if (avgLean < cfg.minFinishLeanDeg && this.intervalState === "ACTIVE_SET") {
+          liveFault = true;
+          phaseLabel = "Lean back slightly";
+          this.lastCue = "Push with your legs first, then lean back just a little at the end.";
+          this.flagEfficiencyIssue("too_upright_row", this.lastCue);
         } else {
-          phaseLabel = "Clean sequence";
-          this.lastCue = "Legs → Body → Arms. Stay seated until 1,000 m and judge release.";
+          phaseLabel = "Good rhythm";
+          this.lastCue = "Legs first, then body, then arms. Stay seated until the judge clears you.";
         }
       } else {
-        // Farmer's Carry
         const cfg = HYROX_THRESHOLDS.farmersCarry;
         sLabel = "Posture";
-        sVal = torsoLeanDeg <= cfg.maxTorsoLeanDeg ? "Tall" : "Swaying";
+        sVal = torsoLeanDeg <= cfg.maxTorsoLeanDeg ? "Tall" : "Leaning";
         if (torsoLeanDeg > cfg.maxTorsoLeanDeg) {
           liveFault = true;
-          phaseLabel = "Torso sway";
-          this.lastCue = "Pack shoulders down and tighten your core — shorter brisk steps reduce grip fatigue.";
+          phaseLabel = "Stand tall";
+          this.lastCue = "Stop leaning while you walk. Look straight ahead and take shorter, faster steps.";
           this.flagEfficiencyIssue("carry_sway", this.lastCue);
         } else {
-          phaseLabel = "Packed & steady";
-          this.lastCue = "Strong upright carry — set weights down calmly past the finish line.";
+          phaseLabel = "Tall & steady";
+          this.lastCue = "Good posture. Keep steps quick and set the weights down gently past the line.";
         }
       }
     }
@@ -705,8 +800,11 @@ export class HyroxSessionAnalyzer {
         }
       }
     } else {
+      // Only include issues that persisted beyond a single noisy frame (>= 3 frames)
       for (const [code, info] of this.efficiencyWarnings.entries()) {
-        faultMap.set(code, info);
+        if (info.count >= 3 || this.totalActiveFrames < 10) {
+          faultMap.set(code, info);
+        }
       }
     }
 
