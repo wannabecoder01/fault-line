@@ -49,11 +49,11 @@ export interface HyroxGeneralTrap {
 }
 
 /**
- * Calibrated from 34 real iPhone sessions across all 8 stations:
- * - More critical on form faults (wall balls, lunges, burpees, carry, row)
- * - Fixed false-positive ceiling on SkiErg (deep hinges) & Sled Push (low drive)
- * - Added missing detections (lunge rep trigger, sled pull stationary arms,
- *   tricep-heavy SkiErg pull, unfinished stand-up between reps)
+ * Balanced, structure-first thresholds tuned from 59 real iPhone sessions
+ * across all 8 stations:
+ * - Accounts for real phone camera angles & 2D perspective foreshortening
+ * - Gives credit for solid overall movement flow instead of harsh single-point cutoffs
+ * - Still catches clear structural faults (half squats, chest collapse, no floor touch, etc.)
  */
 export const HYROX_THRESHOLDS = {
   minVisibility: 0.4,
@@ -61,45 +61,46 @@ export const HYROX_THRESHOLDS = {
   restSilenceSec: 3.5,
 
   wallBalls: {
-    squatDepthMargin: 0.015,      // Hip must clearly drop below knee crease
-    maxBottomKneeAngleDeg: 95,    // Stricter than 102 deg
-    minStandKneeAngleDeg: 158,    // Full stand-up between reps
-    minOverheadWristMargin: 0.14, // Catch short throws early
-    maxTorsoLeanDeg: 40,          // Catch chest collapsing forward in squat
-    minRepDurationSec: 0.55,
+    squatDepthMargin: -0.04,      // Camera-angle tolerant hip-vs-knee margin
+    maxBottomKneeAngleDeg: 112,   // Real 2D parallel from 45 deg phone angles reads ~100-112 deg
+    minHipDropTorsoRatio: 0.28,   // Relative vertical drop from standing (self-calibrates!)
+    minStandKneeAngleDeg: 148,    // Counts fast continuous bounce-tempo reps reliably
+    minOverheadWristMargin: 0.02, // Catches obvious low throws without penalizing wall angle
+    maxTorsoLeanDeg: 50,          // Allows athletic front-loaded squat lean; flags clear fold
+    minRepDurationSec: 0.45,
   },
   sandbagLunges: {
-    maxLungeKneeAngleDeg: 128,    // Catches half-lunges too (fixes missed reps)
-    maxFloorGapRatio: 0.42,       // Stricter than 0.55 — knee must get really low
-    minExtensionAngleDeg: 162,    // Must stand tall between steps
-    maxTorsoLeanDeg: 26,          // Stricter than 34 deg
-    minRepDurationSec: 0.5,
+    maxLungeKneeAngleDeg: 130,    // Detects lunges cleanly even in short walking clips
+    maxFloorGapRatio: 0.58,       // Camera-friendly back-knee proximity check
+    minExtensionAngleDeg: 152,    // Counts steps cleanly without missing fast walkers
+    maxTorsoLeanDeg: 38,          // Allows natural balance lean carrying sandbag
+    minRepDurationSec: 0.45,
   },
   burpeeBroadJumps: {
-    maxBottomHeightRatio: 0.42,   // Stricter than 0.48 — chest must get down low
-    minStandingHeightRatio: 0.74, // Must stand/jump properly between reps
-    maxStaggeredAnkleRatio: 0.55, // Stricter than 0.72 — feet must stay even
+    maxBottomHeightRatio: 0.52,   // Works from 45 deg as well as strict side angles
+    minStandingHeightRatio: 0.68, // Reliable rep cycle reset
+    maxStaggeredAnkleRatio: 0.72, // Ignores minor perspective offset between feet
     minRepDurationSec: 0.75,
   },
   skierg: {
-    minHingeDeg: 24,              // Catches standing too stiff & pulling with arms
-    maxOverLeanDeg: 68,           // Allows strong athletic hinge, flags folding flat
-    maxTricepKneeAngleDeg: 156,   // Straight legs + hands past hips = arms-only pull
+    minHingeDeg: 18,              // Catches very stiff arm-only pulling
+    maxOverLeanDeg: 78,           // Allows full deep athletic hinge without false spam
+    maxTricepKneeAngleDeg: 158,   // Straight legs + hands pushed far behind hips
   },
   sledPush: {
-    minLeanDeg: 30,               // Standing too upright wastes leg drive
-    maxLeanDeg: 78,               // Allows real low pushes (~65-75 deg) without false alarms
+    minLeanDeg: 26,               // Catches standing nearly upright
+    maxLeanDeg: 82,               // Allows strong low sled drive
   },
   sledPull: {
-    maxBackRoundLeanDeg: 45,      // Stricter than 52 deg
-    minHipTravelSpan: 0.08,       // Staying in one spot = arm-only pull
+    maxBackRoundLeanDeg: 56,      // Allows athletic sit-back pulling
+    minHipTravelSpan: 0.06,       // Flags standing completely planted pulling only with arms
   },
   rowerg: {
-    maxLaybackDeg: 32,            // Stricter than 38 deg — stop leaning too far back
-    minFinishLeanDeg: 14,         // Catch pulling completely upright with just arms
+    maxLaybackDeg: 42,            // Normal strong finish lean hits ~30-38 deg
+    minFinishLeanDeg: 10,         // Catches staying completely vertical
   },
   farmersCarry: {
-    maxTorsoLeanDeg: 11,          // Stricter than 16 deg — catch side/forward lean early
+    maxTorsoLeanDeg: 20,          // Ignores minor phone tilt & natural walking motion
   },
 } as const;
 

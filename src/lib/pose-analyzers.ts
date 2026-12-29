@@ -243,6 +243,8 @@ export class HyroxSessionAnalyzer {
   // Penalty-check rep trackers
   private inRepBottom = false;
   private repStartTime = 0;
+  private standingHipYBaseline: number | null = null;
+  private maxHipDropRatioInRep = 0;
   private minHipKneeDeltaInRep = -1;
   private minBottomKneeAngle = 180;
   private maxKneeAngleBetweenReps = 0;
@@ -279,6 +281,7 @@ export class HyroxSessionAnalyzer {
     this.lastMotionTime = 0;
     this.inRepBottom = false;
     this.repStartTime = 0;
+    this.standingHipYBaseline = null;
     this.standingTorsoBaseline = null;
     this.leanSamples = [];
     this.hipXMin = 1;
@@ -294,6 +297,7 @@ export class HyroxSessionAnalyzer {
   }
 
   private resetRepTrackers() {
+    this.maxHipDropRatioInRep = 0;
     this.minHipKneeDeltaInRep = -1;
     this.minBottomKneeAngle = 180;
     this.maxOverheadWristMargin = -1;
@@ -400,8 +404,23 @@ export class HyroxSessionAnalyzer {
       sLabel = "No-reps";
       sVal = `${this.reps.filter((r) => r.outcome === "risk").length}`;
 
+      // Track the athlete's own standing hip height (smaller y = higher in frame)
+      // so squat depth stays fair even when the camera is tilted or slightly high/low.
+      if (currentKneeAngle === null || currentKneeAngle >= cfg.minStandKneeAngleDeg) {
+        if (this.standingHipYBaseline === null || midHip.y < this.standingHipYBaseline) {
+          this.standingHipYBaseline = midHip.y;
+        }
+      }
+      const hipDropRatio =
+        this.standingHipYBaseline !== null
+          ? Math.max(0, (midHip.y - this.standingHipYBaseline) / torsoLen)
+          : 0;
+
       const isDescending =
-        (currentKneeAngle !== null && currentKneeAngle < 130) || hipKneeDelta > -0.09;
+        (currentKneeAngle !== null && currentKneeAngle < 136) ||
+        hipKneeDelta > -0.1 ||
+        hipDropRatio >= 0.22;
+
       if (wristOverheadMargin !== null) {
         this.maxOverheadWristMargin = Math.max(this.maxOverheadWristMargin, wristOverheadMargin);
       }
@@ -410,54 +429,72 @@ export class HyroxSessionAnalyzer {
         if (!this.inRepBottom) {
           this.inRepBottom = true;
           this.repStartTime = timestampSec;
+          this.maxHipDropRatioInRep = hipDropRatio;
           this.minHipKneeDeltaInRep = hipKneeDelta;
           this.minBottomKneeAngle = currentKneeAngle ?? 180;
           this.maxTorsoLeanInRep = torsoLeanDeg;
         } else {
+          this.maxHipDropRatioInRep = Math.max(this.maxHipDropRatioInRep, hipDropRatio);
           this.minHipKneeDeltaInRep = Math.max(this.minHipKneeDeltaInRep, hipKneeDelta);
           this.maxTorsoLeanInRep = Math.max(this.maxTorsoLeanInRep, torsoLeanDeg);
           if (currentKneeAngle !== null) {
             this.minBottomKneeAngle = Math.min(this.minBottomKneeAngle, currentKneeAngle);
           }
         }
-        phaseLabel = hipKneeDelta >= cfg.squatDepthMargin ? "Good depth" : "Go lower";
-        liveFault =
-          hipKneeDelta < cfg.squatDepthMargin || torsoLeanDeg > cfg.maxTorsoLeanDeg;
+        const liveDepthOk =
+          hipKneeDelta >= cfg.squatDepthMargin ||
+          (currentKneeAngle !== null && currentKneeAngle <= cfg.maxBottomKneeAngleDeg) ||
+          hipDropRatio >= cfg.minHipDropTorsoRatio;
+        phaseLabel = liveDepthOk ? "Depth looks good" : "Squat smoothly";
+        liveFault = !liveDepthOk && this.maxTorsoLeanInRep > cfg.maxTorsoLeanDeg;
       } else if (
         this.inRepBottom &&
         (currentKneeAngle === null || currentKneeAngle >= cfg.minStandKneeAngleDeg)
       ) {
         if (timestampSec - this.repStartTime >= cfg.minRepDurationSec) {
+          // Structure-first depth check: accept the rep if ANY solid depth signal passed
+          // (relative hip drop, hip-vs-knee plane, OR knee bend angle).
+          // Only flag as No-Rep Risk when overall movement structure clearly fell short.
           const hitDepth =
-            this.minHipKneeDeltaInRep >= cfg.squatDepthMargin &&
-            this.minBottomKneeAngle <= cfg.maxBottomKneeAngleDeg;
+            this.minHipKneeDeltaInRep >= cfg.squatDepthMargin ||
+            this.minBottomKneeAngle <= cfg.maxBottomKneeAngleDeg ||
+            this.maxHipDropRatioInRep >= cfg.minHipDropTorsoRatio;
           const hitOverhead = this.maxOverheadWristMargin >= cfg.minOverheadWristMargin;
           const chestDropped = this.maxTorsoLeanInRep > cfg.maxTorsoLeanDeg;
+          const isVeryShallow =
+            this.minBottomKneeAngle > cfg.maxBottomKneeAngleDeg + 14 &&
+            this.maxHipDropRatioInRep < cfg.minHipDropTorsoRatio * 0.72;
+
           let faultCode: string | null = null;
-          let message = "Good rep. Keep squatting deep and pushing straight up.";
-          if (!hitDepth) {
+          let message = "Solid rep flow. Good squat rhythm and control.";
+
+          if (!hitDepth && isVeryShallow) {
             faultCode = "shallow_squat";
-            message = "Squat lower. Get your hips below your knees so the rep counts.";
+            message = "That squat stopped well short — bend a bit lower with smooth control.";
           } else if (chestDropped) {
             faultCode = "chest_drop_squat";
-            message = "Keep your chest up when you squat. Don't bend forward.";
+            message = "Your chest dropped forward quite a bit — stay taller as you stand up.";
           } else if (!hitOverhead && this.maxOverheadWristMargin > -0.5) {
             faultCode = "low_throw";
-            message = "Push your arms all the way straight up when you throw the ball.";
+            message = "Finish taller and follow through higher with your arms on the throw.";
+          } else if (!hitDepth) {
+            // Borderline depth from a tricky angle: count the rep, give gentle coaching only.
+            message = "Good flow — try sitting just a touch deeper to stay safely clear on race day.";
           }
+
           const outcome: RepOutcome = faultCode ? "risk" : "clean";
           this.reps.push({
             repNumber: this.reps.length + 1,
             timestampSec,
             outcome,
-            penaltyLabel: outcome === "clean" ? "Clean" : "No-Rep Risk",
+            penaltyLabel: outcome === "clean" ? "Clean" : "Form Check",
             faultCode,
             message,
             keyMetricLabel: `Knee ${Math.round(this.minBottomKneeAngle)}°`,
           });
           this.lastCue = message;
           liveFault = outcome === "risk";
-          phaseLabel = outcome === "clean" ? "Clean rep" : "Fix form";
+          phaseLabel = outcome === "clean" ? "Clean rep" : "Check form";
         }
         this.inRepBottom = false;
         this.resetRepTrackers();
@@ -580,7 +617,7 @@ export class HyroxSessionAnalyzer {
         if (timestampSec - this.repStartTime >= cfg.minRepDurationSec) {
           let faultCode: string | null = null;
           let message = "Good rep. Keep your feet even when you land.";
-          if (this.minShoulderHeightRatio > cfg.maxBottomHeightRatio + 0.1) {
+          if (this.minShoulderHeightRatio > cfg.maxBottomHeightRatio + 0.14) {
             faultCode = "incomplete_drop";
             message = "Get lower. Touch your chest and legs flat to the floor.";
           } else if (this.maxStaggerRatioInRep > cfg.maxStaggeredAnkleRatio) {
@@ -687,7 +724,7 @@ export class HyroxSessionAnalyzer {
         const activeDuration =
           this.firstActiveTime !== null ? timestampSec - this.firstActiveTime : 0;
 
-        if (activeDuration > 2.5 && hipTravel < cfg.minHipTravelSpan) {
+        if (activeDuration > 3.5 && hipTravel < cfg.minHipTravelSpan) {
           liveFault = true;
           phaseLabel = "Walk back";
           this.lastCue = "You're staying in one spot and pulling only with your arms. Walk backward using your legs.";
@@ -800,9 +837,9 @@ export class HyroxSessionAnalyzer {
         }
       }
     } else {
-      // Only include issues that persisted beyond a single noisy frame (>= 3 frames)
+      // Only include sustained issues (>= 10 frames) so quick angle wobbles don't spam false alarms
       for (const [code, info] of this.efficiencyWarnings.entries()) {
-        if (info.count >= 3 || this.totalActiveFrames < 10) {
+        if (info.count >= 10 || (this.totalActiveFrames < 18 && info.count >= 5)) {
           faultMap.set(code, info);
         }
       }
