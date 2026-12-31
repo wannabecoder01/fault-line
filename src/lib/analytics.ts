@@ -1,6 +1,7 @@
 "use client";
 
 const SESSION_KEY = "faultline_session_id_v1";
+const DEVICE_KEY = "faultline_device_id_v1";
 
 export function getClientSessionId(): string {
   if (typeof window === "undefined") return "ssr";
@@ -13,6 +14,28 @@ export function getClientSessionId(): string {
     return existing;
   } catch {
     return "anon";
+  }
+}
+
+/**
+ * Persistent device identifier stored in localStorage so logs distinguish
+ * different phones/laptops even before a user signs in.
+ */
+export function getDeviceId(): string {
+  if (typeof window === "undefined") return "ssr";
+  try {
+    let id = localStorage.getItem(DEVICE_KEY);
+    if (!id) {
+      const rand =
+        typeof crypto !== "undefined" && crypto.randomUUID
+          ? crypto.randomUUID().slice(0, 12)
+          : Math.random().toString(36).slice(2, 14);
+      id = `dev-${rand}`;
+      localStorage.setItem(DEVICE_KEY, id);
+    }
+    return id;
+  } catch {
+    return "dev-anon";
   }
 }
 
@@ -36,6 +59,7 @@ export function trackEvent(
   const payload = {
     eventName,
     sessionId: getClientSessionId(),
+    deviceId: getDeviceId(),
     pagePath: window.location.pathname,
     stationId: options?.stationId ?? null,
     deviceType: getDeviceType(),
@@ -72,6 +96,7 @@ export function reportClientError(
       source: "client",
       errorCode,
       message,
+      deviceId: getDeviceId(),
       context: {
         ...context,
         pagePath: window.location.pathname,

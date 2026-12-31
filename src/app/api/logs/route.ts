@@ -3,6 +3,7 @@ import {
   isAdminConfigured,
   isAdminRequestAuthenticated,
 } from "@/lib/admin-auth";
+import { getUserFromRequest } from "@/lib/auth";
 import { fetchAdminSnapshot, logErrorEvent } from "@/lib/supabase";
 
 export const runtime = "nodejs";
@@ -35,14 +36,19 @@ export async function POST(request: Request) {
       severity?: "error" | "warning" | "info";
       errorCode?: string;
       message?: string;
+      deviceId?: string | null;
       context?: Record<string, unknown>;
     };
 
+    const { user } = await getUserFromRequest(request);
     const result = await logErrorEvent({
       source: body.source ?? "client",
       severity: body.severity ?? "error",
       errorCode: body.errorCode ?? "CLIENT_ERROR",
       message: body.message ?? "Client error",
+      userId: user?.id ?? null,
+      username: user?.username ?? null,
+      deviceId: body.deviceId ?? null,
       context: {
         ...body.context,
         userAgent: request.headers.get("user-agent") ?? "unknown",

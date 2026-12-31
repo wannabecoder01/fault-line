@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { getUserFromRequest } from "@/lib/auth";
 import { logErrorEvent, saveHyroxFeedback } from "@/lib/supabase";
 
 export const runtime = "nodejs";
@@ -12,6 +13,7 @@ const FeedbackSchema = z.object({
   rating: z.enum(["good", "bad"]),
   reasonTags: z.array(z.string().max(40)).max(8).optional(),
   note: z.string().max(600).nullable().optional(),
+  deviceId: z.string().max(80).nullable().optional(),
 });
 
 export async function POST(request: Request) {
@@ -22,7 +24,13 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Invalid feedback payload." }, { status: 400 });
     }
 
-    const saved = await saveHyroxFeedback(parsed.data);
+    const { user } = await getUserFromRequest(request);
+    const saved = await saveHyroxFeedback({
+      ...parsed.data,
+      userId: user?.id ?? null,
+      username: user?.username ?? null,
+      deviceId: parsed.data.deviceId ?? null,
+    });
     return NextResponse.json({ ok: true, id: saved.entry.id, storage: saved.storage });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to save feedback.";

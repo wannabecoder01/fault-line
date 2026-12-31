@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { getUserFromRequest } from "@/lib/auth";
 import { logErrorEvent, saveHyroxSession } from "@/lib/supabase";
 
 export const runtime = "nodejs";
@@ -26,6 +27,9 @@ const SessionSchema = z.object({
     .max(8)
     .optional(),
   deviceType: z.string().max(40).nullable().optional(),
+  deviceId: z.string().max(80).nullable().optional(),
+  repPaceRpm: z.number().min(0).max(300).nullable().optional(),
+  trackedFrames: z.number().min(0).max(100000).nullable().optional(),
 });
 
 export async function POST(request: Request) {
@@ -36,7 +40,13 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Invalid session payload." }, { status: 400 });
     }
 
-    const saved = await saveHyroxSession(parsed.data);
+    const { user } = await getUserFromRequest(request);
+    const saved = await saveHyroxSession({
+      ...parsed.data,
+      userId: user?.id ?? null,
+      username: user?.username ?? null,
+      deviceId: parsed.data.deviceId ?? null,
+    });
     return NextResponse.json({ ok: true, id: saved.id, storage: saved.storage });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to save session.";

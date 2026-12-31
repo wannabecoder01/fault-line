@@ -5,8 +5,11 @@
  */
 
 import {
+  DEFAULT_COACH_THRESHOLDS,
+  type CoachThresholds,
+} from "./coach-thresholds";
+import {
   HYROX_STATION_MAP,
-  HYROX_THRESHOLDS,
   type HyroxStationId,
 } from "./hyrox-rules";
 
@@ -58,6 +61,7 @@ export interface HyroxSessionSummary {
   reps: HyroxRepEvent[];
   topIssues: Array<{ faultCode: string; count: number; fix: string }>;
   efficiencyTips: string[];
+  trackedFrames?: number;
 }
 
 export const FAULT_LABELS: Record<string, string> = {
@@ -102,7 +106,7 @@ export const KEY_LANDMARK_INDICES = [
 
 function isVisible(
   lm: NormalizedLandmark | undefined,
-  minVis: number = HYROX_THRESHOLDS.minVisibility,
+  minVis: number = DEFAULT_COACH_THRESHOLDS.minVisibility,
 ): boolean {
   if (!lm) return false;
   return (lm.visibility ?? 1) >= minVis;
@@ -147,7 +151,7 @@ export function selectPrimaryPerson(
 export function smoothLandmarks(
   prev: NormalizedLandmark[] | null,
   next: NormalizedLandmark[],
-  alpha: number = HYROX_THRESHOLDS.emaAlpha,
+  alpha: number = DEFAULT_COACH_THRESHOLDS.emaAlpha,
 ): NormalizedLandmark[] {
   if (!prev || prev.length !== next.length) {
     return next.map((lm) => ({ ...lm }));
@@ -234,6 +238,7 @@ function pickBestSide(pose: NormalizedLandmark[]) {
 export class HyroxSessionAnalyzer {
   station: HyroxStationId;
   reps: HyroxRepEvent[] = [];
+  private thresholds: CoachThresholds;
 
   private smoothed: NormalizedLandmark[] | null = null;
   private prevHipY: number | null = null;
@@ -263,13 +268,19 @@ export class HyroxSessionAnalyzer {
   private cycleTimestamps: number[] = [];
   private inStrokeDown = false;
   private totalActiveFrames = 0;
+  private trackedFrames = 0;
   private efficiencyWarnings = new Map<string, { count: number; fix: string }>();
 
   private lastCue = "Step back so your whole body fits in the frame.";
   private lastPhase = "Waiting";
 
-  constructor(station: HyroxStationId) {
+  constructor(station: HyroxStationId, thresholds?: CoachThresholds) {
     this.station = station;
+    this.thresholds = thresholds ?? DEFAULT_COACH_THRESHOLDS;
+  }
+
+  setThresholds(next: CoachThresholds) {
+    this.thresholds = next;
   }
 
   reset(nextStation?: HyroxStationId) {
@@ -290,6 +301,7 @@ export class HyroxSessionAnalyzer {
     this.cycleTimestamps = [];
     this.inStrokeDown = false;
     this.totalActiveFrames = 0;
+    this.trackedFrames = 0;
     this.efficiencyWarnings.clear();
     this.resetRepTrackers();
     this.lastCue = HYROX_STATION_MAP[this.station].cameraAngleTip;
@@ -325,7 +337,7 @@ export class HyroxSessionAnalyzer {
   }
 
   processFrame(rawPose: NormalizedLandmark[], timestampSec: number): LiveFrameMetrics {
-    this.smoothed = smoothLandmarks(this.smoothed, rawPose);
+    this.smoothed = smoothLandmarks(this.smoothed, rawPose, this.thresholds.emaAlpha);
     const pose = this.smoothed;
     const side = pickBestSide(pose);
 
@@ -345,6 +357,7 @@ export class HyroxSessionAnalyzer {
       isVisible(pose[11], 0.25) && isVisible(pose[12], 0.25)
         ? midpoint(pose[11], pose[12])
         : side.shoulder;
+    this.trackedFrames += 1;
     const midHip =
       isVisible(pose[23], 0.25) && isVisible(pose[24], 0.25)
         ? midpoint(pose[23], pose[24])
@@ -377,7 +390,7 @@ export class HyroxSessionAnalyzer {
         if (this.firstActiveTime === null) this.firstActiveTime = timestampSec;
       } else if (
         this.intervalState === "ACTIVE_SET" &&
-        timestampSec - this.lastMotionTime > HYROX_THRESHOLDS.restSilenceSec
+        timestampSec - this.lastMotionTime > this.thresholds.restSilenceSec
       ) {
         this.intervalState = "REST";
       }
@@ -398,7 +411,7 @@ export class HyroxSessionAnalyzer {
     let sVal = "—";
 
     if (this.station === "wall-balls") {
-      const cfg = HYROX_THRESHOLDS.wallBalls;
+      const cfg = this.thresholds.wallBalls;
       pLabel = "Knee bend";
       pVal = currentKneeAngle ? `${Math.round(currentKneeAngle)}°` : "—";
       sLabel = "No-reps";
@@ -502,7 +515,7 @@ export class HyroxSessionAnalyzer {
         phaseLabel = this.intervalState === "ACTIVE_SET" ? "Throw / Catch" : "Ready";
       }
     } else if (this.station === "sandbag-lunges") {
-      const cfg = HYROX_THRESHOLDS.sandbagLunges;
+      const cfg = this.thresholds.sandbagLunges;
       pLabel = "Back lean";
       pVal = `${Math.round(torsoLeanDeg)}°`;
       sLabel = "Penalty";
@@ -582,7 +595,7 @@ export class HyroxSessionAnalyzer {
         phaseLabel = this.intervalState === "ACTIVE_SET" ? "Step / Stand" : "Ready";
       }
     } else if (this.station === "burpee-broad-jumps") {
-      const cfg = HYROX_THRESHOLDS.burpeeBroadJumps;
+      const cfg = this.thresholds.burpeeBroadJumps;
       const bodyHeight = Math.max(0.1, Math.abs((side.ankle.y ?? 1) - midShoulder.y));
       // Only lock baseline from upright frames so clips starting on the floor don't skew it.
       if (torsoLeanDeg < 28 && bodyHeight > (this.standingTorsoBaseline ?? 0) * 0.92) {
@@ -655,7 +668,7 @@ export class HyroxSessionAnalyzer {
       sLabel = "Speed";
 
       if (this.station === "skierg") {
-        const cfg = HYROX_THRESHOLDS.skierg;
+        const cfg = this.thresholds.skierg;
         if (torsoLeanDeg > 34 && !this.inStrokeDown) {
           this.inStrokeDown = true;
           this.cycleTimestamps.push(timestampSec);
@@ -694,7 +707,7 @@ export class HyroxSessionAnalyzer {
           this.lastCue = "Looks solid. Remember to stop your hands beside your thighs and wait for the judge at 1,000 m.";
         }
       } else if (this.station === "sled-push") {
-        const cfg = HYROX_THRESHOLDS.sledPush;
+        const cfg = this.thresholds.sledPush;
         sLabel = "Avg lean";
         sVal = `${avgLean}°`;
         if (midHip.y < midShoulder.y - 0.01) {
@@ -717,7 +730,7 @@ export class HyroxSessionAnalyzer {
           this.lastCue = "Strong angle. Keep steps short and push the whole sled past the line.";
         }
       } else if (this.station === "sled-pull") {
-        const cfg = HYROX_THRESHOLDS.sledPull;
+        const cfg = this.thresholds.sledPull;
         sLabel = "Avg lean";
         sVal = `${avgLean}°`;
         const hipTravel = this.hipXMax - this.hipXMin;
@@ -739,7 +752,7 @@ export class HyroxSessionAnalyzer {
           this.lastCue = "Good pull. Use the full box space and keep loose rope away from your feet.";
         }
       } else if (this.station === "rowerg") {
-        const cfg = HYROX_THRESHOLDS.rowerg;
+        const cfg = this.thresholds.rowerg;
         if (torsoLeanDeg > 18 && !this.inStrokeDown) {
           this.inStrokeDown = true;
           this.cycleTimestamps.push(timestampSec);
@@ -764,7 +777,7 @@ export class HyroxSessionAnalyzer {
           this.lastCue = "Legs first, then body, then arms. Stay seated until the judge clears you.";
         }
       } else {
-        const cfg = HYROX_THRESHOLDS.farmersCarry;
+        const cfg = this.thresholds.farmersCarry;
         sLabel = "Posture";
         sVal = torsoLeanDeg <= cfg.maxTorsoLeanDeg ? "Tall" : "Leaning";
         if (torsoLeanDeg > cfg.maxTorsoLeanDeg) {
@@ -863,6 +876,7 @@ export class HyroxSessionAnalyzer {
       reps: [...this.reps],
       topIssues,
       efficiencyTips: station.timeSavingTips,
+      trackedFrames: this.trackedFrames,
     };
   }
 }

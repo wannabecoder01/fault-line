@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   Clock,
   History,
+  LogOut,
   Play,
   RotateCcw,
   Square,
@@ -18,9 +19,17 @@ import {
   Timer,
   Trash2,
   Upload,
+  User,
   Video,
   Zap,
 } from "lucide-react";
+import {
+  DEFAULT_COACH_THRESHOLDS,
+  type CoachThresholds,
+} from "@/lib/coach-thresholds";
+import { AuthModal, type ClientUser } from "./AuthModal";
+import { LeaderboardView } from "./LeaderboardView";
+import { ProgressView } from "./ProgressView";
 import {
   HYROX_GENERAL_TRAPS,
   HYROX_STATIONS,
@@ -38,6 +47,7 @@ import {
   type NormalizedLandmark,
 } from "@/lib/pose-analyzers";
 import {
+  getDeviceId,
   getDeviceType,
   reportClientError,
   trackEvent,
@@ -53,7 +63,7 @@ type PoseLandmarkerType = {
 };
 
 type InputMode = "idle" | "camera" | "video";
-type FlowStep = "check" | "review";
+type FlowStep = "check" | "review" | "progress" | "leaderboard";
 
 const STORAGE_SESSIONS_KEY = "faultline_sessions_v1";
 const STORAGE_CHECKLIST_KEY = "faultline_checklist_v1";
@@ -103,6 +113,12 @@ export function FaultLineApp() {
   const [fbSaved, setFbSaved] = useState(false);
   const [fbBusy, setFbBusy] = useState(false);
 
+  // Account & live config state
+  const [user, setUser] = useState<ClientUser | null>(null);
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [configVersion, setConfigVersion] = useState<number>(0);
+  const thresholdsRef = useRef<CoachThresholds>(DEFAULT_COACH_THRESHOLDS);
+
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -130,6 +146,24 @@ export function FaultLineApp() {
 
     trackEvent("page_view", { stationId: "wall-balls" });
     trackInitialVitals();
+
+    fetch("/api/auth/me", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { user?: ClientUser | null } | null) => {
+        if (d?.user) setUser(d.user);
+      })
+      .catch(() => {});
+
+    fetch("/api/config/thresholds", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((cfg: { thresholds?: CoachThresholds; version?: number } | null) => {
+        if (cfg?.thresholds) {
+          thresholdsRef.current = cfg.thresholds;
+          analyzerRef.current.setThresholds(cfg.thresholds);
+          setConfigVersion(cfg.version ?? 0);
+        }
+      })
+      .catch(() => {});
 
     const onError = (e: ErrorEvent) => {
       reportClientError("WINDOW_ERROR", e.message || "Unhandled browser error", {
@@ -312,6 +346,30 @@ export function FaultLineApp() {
     });
 
     const station = HYROX_STATION_MAP[built.station];
+    const noRepsFound = station.analysisMode === "penalty_check" && built.totalReps === 0;
+    const noBodyTracked =
+      station.analysisMode === "efficiency_coach" && (built.trackedFrames ?? 0) < 5;
+
+    if (noRepsFound || noBodyTracked) {
+      reportClientError(
+        noRepsFound ? "NO_REPS_DETECTED" : "NO_BODY_DETECTED",
+        noRepsFound
+          ? `0 reps detected on ${station.name} (${built.durationSec}s ${built.source})`
+          : `Could not clearly track body on ${station.name} (${built.durationSec}s ${built.source})`,
+        {
+          stationId: built.station,
+          source: built.source,
+          durationSec: built.durationSec,
+          trackedFrames: built.trackedFrames ?? 0,
+        },
+      );
+    }
+
+    const repPaceRpm =
+      built.totalReps >= 2 && built.durationSec >= 3
+        ? Number(((built.totalReps / built.durationSec) * 60).toFixed(1))
+        : null;
+
     fetch("/api/sessions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -327,6 +385,9 @@ export function FaultLineApp() {
         efficiencyTips: built.efficiencyTips,
         topIssues: built.topIssues,
         deviceType: getDeviceType(),
+        deviceId: getDeviceId(),
+        repPaceRpm,
+        trackedFrames: built.trackedFrames ?? null,
       }),
     }).catch(() => {});
 
@@ -397,6 +458,7 @@ export function FaultLineApp() {
     setMode("idle");
     setStep("check");
     const target = HYROX_STATION_MAP[id];
+    analyzerRef.current.setThresholds(thresholdsRef.current);
     analyzerRef.current.reset(id);
     setLiveMetrics({
       intervalState: "IDLE",
@@ -443,6 +505,7 @@ export function FaultLineApp() {
       });
 
       streamRef.current = stream;
+      analyzerRef.current.setThresholds(thresholdsRef.current);
       analyzerRef.current.reset(stationId);
       setMode("camera");
       setIsTracking(true);
@@ -490,6 +553,7 @@ export function FaultLineApp() {
 
     try {
       await ensureLandmarker();
+      analyzerRef.current.setThresholds(thresholdsRef.current);
       analyzerRef.current.reset(stationId);
       sessionStartMsRef.current = Date.now();
     } catch {}
@@ -557,6 +621,7 @@ export function FaultLineApp() {
           rating: fbRating,
           reasonTags: fbRating === "bad" ? fbTags : [],
           note: fbNote.trim() || null,
+          deviceId: getDeviceId(),
         }),
       });
       if (res.ok) {
@@ -611,76 +676,147 @@ export function FaultLineApp() {
             </div>
           </div>
 
-          <nav
-            aria-label="Workout steps"
-            className="flex items-center gap-1 rounded-lg border border-[#e6e4de] bg-white p-1"
-          >
-            <button
-              type="button"
-              onClick={() => setStep("check")}
-              className={`rounded-md px-3 py-1 text-xs font-medium transition ${
-                step === "check"
-                  ? "bg-[#141413] text-white"
-                  : "text-[#686762] hover:text-[#141413]"
-              }`}
+          <div className="flex items-center gap-2">
+            <nav
+              aria-label="Navigation"
+              className="flex items-center gap-0.5 rounded-lg border border-[#e6e4de] bg-white p-1"
             >
-              1 · Check
-            </button>
-            <button
-              type="button"
-              onClick={() => setStep("review")}
-              className={`rounded-md px-3 py-1 text-xs font-medium transition ${
-                step === "review"
-                  ? "bg-[#141413] text-white"
-                  : "text-[#686762] hover:text-[#141413]"
-              }`}
-            >
-              2 · Review
-            </button>
-          </nav>
+              {(
+                [
+                  { id: "check", label: "Check" },
+                  { id: "review", label: "Review" },
+                  { id: "progress", label: "Progress" },
+                  { id: "leaderboard", label: "Board" },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setStep(item.id)}
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                    step === item.id
+                      ? "bg-[#141413] text-white"
+                      : "text-[#686762] hover:text-[#141413]"
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </nav>
+
+            {user ? (
+              <button
+                type="button"
+                onClick={async () => {
+                  await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+                  setUser(null);
+                }}
+                title={`Signed in as @${user.displayName} — click to sign out`}
+                className="hidden h-8 items-center gap-1.5 rounded-md border border-[#d6d3cb] bg-white px-2.5 text-xs font-medium text-[#141413] hover:border-[#141413] sm:inline-flex"
+              >
+                <User className="h-3.5 w-3.5" />
+                <span className="max-w-[90px] truncate">@{user.displayName}</span>
+                <LogOut className="h-3 w-3 text-[#8d8c86]" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowAuthModal(true)}
+                className="hidden h-8 items-center gap-1.5 rounded-md border border-[#d6d3cb] bg-white px-3 text-xs font-medium text-[#141413] hover:border-[#141413] sm:inline-flex"
+              >
+                <User className="h-3.5 w-3.5" />
+                Sign in
+              </button>
+            )}
+          </div>
         </div>
       </header>
 
       <main className="mx-auto max-w-5xl px-4 pb-16 pt-6 sm:px-6 sm:pt-8">
-        {/* Compact Tagline */}
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h1 className="text-lg font-semibold tracking-tight text-[#141413] sm:text-xl">
-            Train clean. Shave time. Avoid penalties.
-          </h1>
-          <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#8d8c86]">
-            {step === "check" ? "Step 1 of 2 · Station & Check" : "Step 2 of 2 · Results & Tips"}
-          </span>
+        {/* Mobile Account Bar */}
+        <div className="mb-3 flex items-center justify-between sm:hidden">
+          {user ? (
+            <button
+              type="button"
+              onClick={async () => {
+                await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+                setUser(null);
+              }}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#141413]"
+            >
+              <User className="h-3.5 w-3.5" />@{user.displayName}
+              <span className="text-[#8d8c86]">· Sign out</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setShowAuthModal(true)}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#52514c] hover:text-[#141413]"
+            >
+              <User className="h-3.5 w-3.5" /> Sign in to sync &amp; compete
+            </button>
+          )}
+          {configVersion > 0 && (
+            <span className="font-mono text-[10px] text-[#8d8c86]">
+              Rules v{configVersion}
+            </span>
+          )}
         </div>
 
-        {/* Clean 8-Station Selector (zero dots) */}
-        <div className="mt-4 grid grid-cols-2 gap-1.5 sm:grid-cols-4 lg:grid-cols-8">
-          {HYROX_STATIONS.map((station) => {
-            const active = station.id === stationId;
-            return (
-              <button
-                key={station.id}
-                type="button"
-                onClick={() => handleSelectStation(station.id)}
-                className={`flex flex-col items-start rounded-lg border px-2.5 py-2 text-left transition ${
-                  active
-                    ? "border-[#141413] bg-[#141413] text-white"
-                    : "border-[#e6e4de] bg-white text-[#2c2c29] hover:border-[#b9b7ae]"
-                }`}
-              >
-                <span
-                  className={`font-mono text-[9px] font-medium tracking-[0.1em] ${
-                    active ? "text-white/65" : "text-[#8d8c86]"
-                  }`}
-                >
-                  0{station.order}
-                </span>
-                <span className="mt-0.5 text-xs font-medium leading-tight">
-                  {station.shortName}
-                </span>
-              </button>
-            );
-          })}
-        </div>
+        {(step === "check" || step === "review") && (
+          <>
+            {/* Compact Tagline */}
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h1 className="text-lg font-semibold tracking-tight text-[#141413] sm:text-xl">
+                Train clean. Shave time. Avoid penalties.
+              </h1>
+              <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#8d8c86]">
+                {step === "check"
+                  ? "Step 1 of 2 · Station & Check"
+                  : "Step 2 of 2 · Results & Tips"}
+                {configVersion > 0 ? ` · Rules v${configVersion}` : ""}
+              </span>
+            </div>
+
+            {/* Clean 8-Station Selector (zero dots) */}
+            <div className="mt-4 grid grid-cols-2 gap-1.5 sm:grid-cols-4 lg:grid-cols-8">
+              {HYROX_STATIONS.map((station) => {
+                const active = station.id === stationId;
+                return (
+                  <button
+                    key={station.id}
+                    type="button"
+                    onClick={() => handleSelectStation(station.id)}
+                    className={`flex flex-col items-start rounded-lg border px-2.5 py-2 text-left transition ${
+                      active
+                        ? "border-[#141413] bg-[#141413] text-white"
+                        : "border-[#e6e4de] bg-white text-[#2c2c29] hover:border-[#b9b7ae]"
+                    }`}
+                  >
+                    <span
+                      className={`font-mono text-[9px] font-medium tracking-[0.1em] ${
+                        active ? "text-white/65" : "text-[#8d8c86]"
+                      }`}
+                    >
+                      0{station.order}
+                    </span>
+                    <span className="mt-0.5 text-xs font-medium leading-tight">
+                      {station.shortName}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        )}
+
+        {step === "progress" && (
+          <ProgressView user={user} onOpenAuth={() => setShowAuthModal(true)} />
+        )}
+
+        {step === "leaderboard" && (
+          <LeaderboardView user={user} onOpenAuth={() => setShowAuthModal(true)} />
+        )}
 
         {/* STEP 1: Check (Upload / Camera + Standards checklist only) */}
         {step === "check" && (
@@ -977,12 +1113,67 @@ export function FaultLineApp() {
                   </p>
                   <h2 className="mt-1 text-2xl font-semibold tracking-tight text-[#141413]">
                     {isPenaltyMode
-                      ? `${summary.totalReps} reps · ${summary.cleanReps} clean · ${summary.riskReps} flagged`
-                      : `${activeStation.name} · ${summary.durationSec}s`}
+                      ? summary.totalReps === 0
+                        ? "No reps detected"
+                        : `${summary.totalReps} reps · ${summary.cleanReps} clean · ${summary.riskReps} flagged`
+                      : (summary.trackedFrames ?? 0) < 5
+                        ? "Could not track movement clearly"
+                        : `${activeStation.name} · ${summary.durationSec}s`}
                   </h2>
                 </div>
 
-                {summary.topIssues.length > 0 ? (
+                {isPenaltyMode && summary.totalReps === 0 ? (
+                  <div className="space-y-3 rounded-lg border border-[#141413] bg-[#f7f7f4] p-4 text-xs text-[#141413]">
+                    <div className="flex items-start gap-2.5">
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#141413]" />
+                      <div>
+                        <p className="font-semibold">
+                          Could not count any full {activeStation.shortName} reps in this clip.
+                        </p>
+                        <p className="mt-1 text-[#454440]">
+                          Don&apos;t treat this as a clean set. Quick fixes before you re-try:
+                        </p>
+                        <ul className="mt-2 list-disc space-y-1 pl-4 text-[#3d3c38]">
+                          <li>Step back so your full body (head to feet) stays inside the frame.</li>
+                          <li>Film from the side or 45° angle in bright lighting.</li>
+                          <li>Record at least 1–2 full reps from start to stand-up (5–15 seconds).</li>
+                        </ul>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setStep("check")}
+                      className="inline-flex items-center gap-1.5 rounded-md bg-[#141413] px-3.5 py-2 text-xs font-medium text-white transition hover:bg-[#2a2a28]"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Try another clip
+                    </button>
+                  </div>
+                ) : !isPenaltyMode && (summary.trackedFrames ?? 0) < 5 ? (
+                  <div className="space-y-3 rounded-lg border border-[#141413] bg-[#f7f7f4] p-4 text-xs text-[#141413]">
+                    <div className="flex items-start gap-2.5">
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#141413]" />
+                      <div>
+                        <p className="font-semibold">
+                          Not enough clear body tracking to judge this {activeStation.shortName} set.
+                        </p>
+                        <ul className="mt-2 list-disc space-y-1 pl-4 text-[#3d3c38]">
+                          <li>Keep your shoulders, hips, and legs clearly visible on screen.</li>
+                          <li>Avoid dark backlighting or people walking directly in front of the camera.</li>
+                          <li>Record at least 4–6 seconds of continuous movement.</li>
+                        </ul>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setStep("check")}
+                      className="inline-flex items-center gap-1.5 rounded-md bg-[#141413] px-3.5 py-2 text-xs font-medium text-white transition hover:bg-[#2a2a28]"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Try another clip
+                    </button>
+                  </div>
+                ) : summary.topIssues.length > 0 ? (
                   <div className="space-y-2">
                     {summary.topIssues.map((issue) => {
                       const tag = isPenaltyMode
@@ -1246,16 +1437,24 @@ export function FaultLineApp() {
                         </div>
                         <span
                           className={`rounded-sm px-2 py-0.5 font-mono text-[10px] font-medium ${
-                            s.riskReps === 0
-                              ? "bg-[#f1f0ec] text-[#454440]"
-                              : "bg-[#141413] text-white"
+                            HYROX_STATION_MAP[s.station]?.analysisMode === "penalty_check" &&
+                            s.totalReps === 0
+                              ? "bg-[#141413] text-white"
+                              : s.riskReps === 0
+                                ? "bg-[#f1f0ec] text-[#454440]"
+                                : "bg-[#141413] text-white"
                           }`}
                         >
-                          {s.riskReps === 0
-                            ? "Clean"
-                            : s.station === "wall-balls"
-                              ? `${s.riskReps} NR`
-                              : `+${s.estimatedPenaltySec}s`}
+                          {HYROX_STATION_MAP[s.station]?.analysisMode === "penalty_check" &&
+                          s.totalReps === 0
+                            ? "0 reps"
+                            : s.riskReps === 0
+                              ? HYROX_STATION_MAP[s.station]?.analysisMode === "penalty_check"
+                                ? "Clean"
+                                : "Checked"
+                              : s.station === "wall-balls"
+                                ? `${s.riskReps} check`
+                                : `+${s.estimatedPenaltySec}s`}
                         </span>
                       </li>
                     ))}
@@ -1297,6 +1496,13 @@ export function FaultLineApp() {
           Fault Line is an independent HYROX training companion, not affiliated with or an official judge for HYROX.
         </footer>
       </main>
+
+      {showAuthModal && (
+        <AuthModal
+          onClose={() => setShowAuthModal(false)}
+          onSuccess={(u) => setUser(u)}
+        />
+      )}
     </div>
   );
 }
