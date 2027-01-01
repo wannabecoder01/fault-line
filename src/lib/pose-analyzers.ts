@@ -619,11 +619,7 @@ export class HyroxSessionAnalyzer {
       }
     } else if (this.station === "burpee-broad-jumps") {
       const cfg = this.thresholds.burpeeBroadJumps;
-      const lowestFootY =
-        isVisible(pose[27], 0.25) && isVisible(pose[28], 0.25)
-          ? Math.max(pose[27].y, pose[28].y)
-          : (side.ankle.y ?? 1);
-      const bodyHeight = Math.max(0.1, Math.abs(lowestFootY - midShoulder.y));
+      const bodyHeight = Math.max(0.1, Math.abs((side.ankle.y ?? 1) - midShoulder.y));
       // Only lock baseline from upright frames so clips starting on the floor don't skew it.
       if (torsoLeanDeg < 28 && bodyHeight > (this.standingTorsoBaseline ?? 0) * 0.92) {
         this.standingTorsoBaseline = Math.max(this.standingTorsoBaseline ?? 0, bodyHeight);
