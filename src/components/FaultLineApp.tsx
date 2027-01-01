@@ -683,6 +683,13 @@ export function FaultLineApp() {
       runDetectionLoop("video");
     } catch (err) {
       setIsTracking(false);
+      // Ignore benign AbortError when user stops/replaces a clip mid-play().
+      if (
+        (err instanceof DOMException && err.name === "AbortError") ||
+        (err instanceof Error && /operation was aborted/i.test(err.message))
+      ) {
+        return;
+      }
       const msg = err instanceof Error ? err.message : "Could not analyze video.";
       setErrorMsg(msg);
       reportClientError("VIDEO_ANALYSIS_ERROR", msg, { stationId });

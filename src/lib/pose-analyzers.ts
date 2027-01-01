@@ -619,7 +619,11 @@ export class HyroxSessionAnalyzer {
       }
     } else if (this.station === "burpee-broad-jumps") {
       const cfg = this.thresholds.burpeeBroadJumps;
-      const bodyHeight = Math.max(0.1, Math.abs((side.ankle.y ?? 1) - midShoulder.y));
+      const lowestFootY =
+        isVisible(pose[27], 0.25) && isVisible(pose[28], 0.25)
+          ? Math.max(pose[27].y, pose[28].y)
+          : (side.ankle.y ?? 1);
+      const bodyHeight = Math.max(0.1, Math.abs(lowestFootY - midShoulder.y));
       // Only lock baseline from upright frames so clips starting on the floor don't skew it.
       if (torsoLeanDeg < 28 && bodyHeight > (this.standingTorsoBaseline ?? 0) * 0.92) {
         this.standingTorsoBaseline = Math.max(this.standingTorsoBaseline ?? 0, bodyHeight);
@@ -638,9 +642,11 @@ export class HyroxSessionAnalyzer {
           this.inRepBottom = true;
           this.repStartTime = timestampSec;
           this.minShoulderHeightRatio = shoulderFloorRatio;
+          this.maxTorsoLeanInRep = torsoLeanDeg;
           this.maxStaggerRatioInRep = ankleStaggerRatio ?? 0;
         } else {
           this.minShoulderHeightRatio = Math.min(this.minShoulderHeightRatio, shoulderFloorRatio);
+          this.maxTorsoLeanInRep = Math.max(this.maxTorsoLeanInRep, torsoLeanDeg);
           if (ankleStaggerRatio !== null) {
             this.maxStaggerRatioInRep = Math.max(this.maxStaggerRatioInRep, ankleStaggerRatio);
           }
@@ -653,7 +659,13 @@ export class HyroxSessionAnalyzer {
         if (timestampSec - this.repStartTime >= cfg.minRepDurationSec) {
           let faultCode: string | null = null;
           let message = "Good rep. Keep your feet even when you land.";
-          if (this.minShoulderHeightRatio > cfg.maxBottomHeightRatio + 0.14) {
+          // Only flag incomplete_drop if BOTH screen height stayed high AND torso never got
+          // horizontal (< 72°). Prevents false 3/3 alarms from camera angle or distance shifts.
+          const torsoGotFlat = this.maxTorsoLeanInRep >= 72;
+          if (
+            this.minShoulderHeightRatio > cfg.maxBottomHeightRatio + 0.14 &&
+            !torsoGotFlat
+          ) {
             faultCode = "incomplete_drop";
             message = "Get lower. Touch your chest and legs flat to the floor.";
           } else if (this.maxStaggerRatioInRep > cfg.maxStaggeredAnkleRatio) {
