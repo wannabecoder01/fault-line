@@ -12,7 +12,6 @@ import {
   HYROX_STATION_MAP,
   type HyroxStationId,
 } from "./hyrox-rules";
-import { PoseOneEuroFilter } from "./one-euro-filter";
 
 export interface NormalizedLandmark {
   x: number;
@@ -247,7 +246,6 @@ export class HyroxSessionAnalyzer {
   private thresholds: CoachThresholds;
 
   private smoothed: NormalizedLandmark[] | null = null;
-  private oneEuro = new PoseOneEuroFilter(1.0, 0.015, 1.0);
   private prevHipY: number | null = null;
   private intervalState: IntervalState = "IDLE";
   private lastMotionTime = 0;
@@ -298,7 +296,6 @@ export class HyroxSessionAnalyzer {
     if (nextStation) this.station = nextStation;
     this.reps = [];
     this.smoothed = null;
-    this.oneEuro.reset();
     this.prevHipY = null;
     this.intervalState = "IDLE";
     this.lastMotionTime = 0;
@@ -349,7 +346,7 @@ export class HyroxSessionAnalyzer {
   }
 
   processFrame(rawPose: NormalizedLandmark[], timestampSec: number): LiveFrameMetrics {
-    this.smoothed = this.oneEuro.filter(rawPose, timestampSec);
+    this.smoothed = smoothLandmarks(this.smoothed, rawPose, this.thresholds.emaAlpha);
     const pose = this.smoothed;
     const side = pickBestSide(pose);
 

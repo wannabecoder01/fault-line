@@ -70,10 +70,8 @@ type FlowStep = "check" | "review" | "progress" | "leaderboard";
 
 const STORAGE_SESSIONS_KEY = "faultline_sessions_v1";
 const STORAGE_CHECKLIST_KEY = "faultline_checklist_v1";
-const POSE_MODEL_LITE_URL =
+const POSE_MODEL_URL =
   "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
-const POSE_MODEL_FULL_URL =
-  "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task";
 
 function formatSeconds(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -129,16 +127,8 @@ export function FaultLineApp() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const landmarkerRef = useRef<PoseLandmarkerType | null>(null);
-  const landmarkerTierRef = useRef<"lite" | "full" | null>(null);
   const landmarkerLoadingRef = useRef<Promise<PoseLandmarkerType> | null>(null);
   const savedForRunRef = useRef<boolean>(false);
-  const lastUiCommitRef = useRef<{ ts: number; reps: number; fault: boolean; phase: string; state: string }>({
-    ts: 0,
-    reps: -1,
-    fault: false,
-    phase: "",
-    state: "",
-  });
   const rafRef = useRef<number | null>(null);
   const lastVideoTimeRef = useRef<number>(-1);
   const lastDetectTsRef = useRef<number>(0);
@@ -253,126 +243,84 @@ export function FaultLineApp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const ensureLandmarker = useCallback(
-    async (requestedTier: "lite" | "full" = "lite"): Promise<PoseLandmarkerType> => {
-      // iPhone/iPad/Android PWAs hang or OOM on pose_landmarker_full GPU delegate — always use lite on mobile.
-      const isMobile =
-        typeof navigator !== "undefined" &&
-        /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
-      const tier: "lite" | "full" = isMobile ? "lite" : requestedTier;
+  const ensureLandmarker = useCallback(async (): Promise<PoseLandmarkerType> => {
+    if (landmarkerRef.current) return landmarkerRef.current;
+    if (landmarkerLoadingRef.current) return landmarkerLoadingRef.current;
 
-      if (
-        landmarkerRef.current &&
-        (landmarkerTierRef.current === tier ||
-          (tier === "lite" && landmarkerTierRef.current === "full"))
-      ) {
-        return landmarkerRef.current;
-      }
+    const withTimeout = <T,>(promise: Promise<T>, ms: number, label: string): Promise<T> =>
+      new Promise<T>((resolve, reject) => {
+        const id = window.setTimeout(
+          () => reject(new Error(`${label} timed out after ${Math.round(ms / 1000)}s`)),
+          ms,
+        );
+        promise.then(
+          (v) => {
+            window.clearTimeout(id);
+            resolve(v);
+          },
+          (e) => {
+            window.clearTimeout(id);
+            reject(e);
+          },
+        );
+      });
 
-      // Dedupe concurrent taps so we never spawn competing WASM instances.
-      if (landmarkerLoadingRef.current) {
-        return landmarkerLoadingRef.current;
-      }
+    const loader = (async () => {
+      setModelStatus("loading");
+      setErrorMsg(null);
+      try {
+        const vision = await import("@mediapipe/tasks-vision");
+        const fileset = await vision.FilesetResolver.forVisionTasks("/mediapipe/wasm");
 
-      const withTimeout = <T,>(promise: Promise<T>, ms: number, label: string): Promise<T> =>
-        new Promise<T>((resolve, reject) => {
-          const id = window.setTimeout(
-            () => reject(new Error(`${label} timed out after ${Math.round(ms / 1000)}s`)),
-            ms,
-          );
-          promise.then(
-            (v) => {
-              window.clearTimeout(id);
-              resolve(v);
-            },
-            (e) => {
-              window.clearTimeout(id);
-              reject(e);
-            },
-          );
-        });
-
-      const loader = (async () => {
-        if (landmarkerRef.current) {
-          try {
-            landmarkerRef.current.close();
-          } catch {}
-          landmarkerRef.current = null;
-          landmarkerTierRef.current = null;
-        }
-
-        setModelStatus("loading");
-        setErrorMsg(null);
+        let lm: PoseLandmarkerType;
         try {
-          const vision = await import("@mediapipe/tasks-vision");
-          const fileset = await vision.FilesetResolver.forVisionTasks("/mediapipe/wasm");
-
-          const tryLoad = async (modelUrl: string) => {
-            try {
-              return (await withTimeout(
-                vision.PoseLandmarker.createFromOptions(fileset, {
-                  baseOptions: { modelAssetPath: modelUrl, delegate: "GPU" },
-                  runningMode: "VIDEO",
-                  numPoses: 2,
-                  minPoseDetectionConfidence: 0.4,
-                  minPosePresenceConfidence: 0.4,
-                  minTrackingConfidence: 0.4,
-                }),
-                12_000,
-                "GPU model load",
-              )) as unknown as PoseLandmarkerType;
-            } catch {
-              return (await withTimeout(
-                vision.PoseLandmarker.createFromOptions(fileset, {
-                  baseOptions: { modelAssetPath: modelUrl, delegate: "CPU" },
-                  runningMode: "VIDEO",
-                  numPoses: 2,
-                  minPoseDetectionConfidence: 0.4,
-                  minPosePresenceConfidence: 0.4,
-                  minTrackingConfidence: 0.4,
-                }),
-                15_000,
-                "CPU model load",
-              )) as unknown as PoseLandmarkerType;
-            }
-          };
-
-          let lm: PoseLandmarkerType;
-          let loadedTier: "lite" | "full" = tier;
-          if (tier === "full") {
-            try {
-              lm = await tryLoad(POSE_MODEL_FULL_URL);
-            } catch {
-              lm = await tryLoad(POSE_MODEL_LITE_URL);
-              loadedTier = "lite";
-            }
-          } else {
-            lm = await tryLoad(POSE_MODEL_LITE_URL);
-          }
-
-          landmarkerRef.current = lm;
-          landmarkerTierRef.current = loadedTier;
-          setModelStatus("ready");
-          return lm;
-        } catch (err) {
-          const msg =
-            err instanceof Error
-              ? err.message
-              : "Could not initialize movement tracker on this device.";
-          setModelStatus("error");
-          setErrorMsg(`${msg} Try tapping Upload Video or refreshing the app.`);
-          reportClientError("POSE_MODEL_LOAD_ERROR", msg, { stationId, tier, isMobile });
-          throw err;
-        } finally {
-          landmarkerLoadingRef.current = null;
+          lm = (await withTimeout(
+            vision.PoseLandmarker.createFromOptions(fileset, {
+              baseOptions: { modelAssetPath: POSE_MODEL_URL, delegate: "GPU" },
+              runningMode: "VIDEO",
+              numPoses: 2,
+              minPoseDetectionConfidence: 0.4,
+              minPosePresenceConfidence: 0.4,
+              minTrackingConfidence: 0.4,
+            }),
+            12_000,
+            "GPU model load",
+          )) as unknown as PoseLandmarkerType;
+        } catch {
+          lm = (await withTimeout(
+            vision.PoseLandmarker.createFromOptions(fileset, {
+              baseOptions: { modelAssetPath: POSE_MODEL_URL, delegate: "CPU" },
+              runningMode: "VIDEO",
+              numPoses: 2,
+              minPoseDetectionConfidence: 0.4,
+              minPosePresenceConfidence: 0.4,
+              minTrackingConfidence: 0.4,
+            }),
+            15_000,
+            "CPU model load",
+          )) as unknown as PoseLandmarkerType;
         }
-      })();
 
-      landmarkerLoadingRef.current = loader;
-      return loader;
-    },
-    [stationId],
-  );
+        landmarkerRef.current = lm;
+        setModelStatus("ready");
+        return lm;
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : "Could not initialize movement tracker on this device.";
+        setModelStatus("error");
+        setErrorMsg(`${msg} Try refreshing the app.`);
+        reportClientError("POSE_MODEL_LOAD_ERROR", msg, { stationId });
+        throw err;
+      } finally {
+        landmarkerLoadingRef.current = null;
+      }
+    })();
+
+    landmarkerLoadingRef.current = loader;
+    return loader;
+  }, [stationId]);
 
   const drawSkeleton = useCallback(
     (landmarks: NormalizedLandmark[] | null, isFault: boolean) => {
@@ -517,26 +465,8 @@ export function FaultLineApp() {
                   ? video.currentTime
                   : (Date.now() - sessionStartMsRef.current) / 1000;
               const metrics = analyzerRef.current.processFrame(primary, sec);
-              // Draw the One-Euro smoothed pose (never raw jumpy landmarks).
-              drawSkeleton(analyzerRef.current.getSmoothedLandmarks() ?? primary, metrics.isCurrentFault);
-              const nowMs = performance.now();
-              const prevUi = lastUiCommitRef.current;
-              const importantChange =
-                metrics.totalReps !== prevUi.reps ||
-                metrics.isCurrentFault !== prevUi.fault ||
-                metrics.phaseLabel !== prevUi.phase ||
-                metrics.intervalState !== prevUi.state;
-              // Throttle steady-state React re-renders to ~8 Hz so iPhone playback stays smooth.
-              if (importantChange || nowMs - prevUi.ts >= 120) {
-                lastUiCommitRef.current = {
-                  ts: nowMs,
-                  reps: metrics.totalReps,
-                  fault: metrics.isCurrentFault,
-                  phase: metrics.phaseLabel,
-                  state: metrics.intervalState,
-                };
-                setLiveMetrics(metrics);
-              }
+              drawSkeleton(primary, metrics.isCurrentFault);
+              setLiveMetrics(metrics);
             } else {
               drawSkeleton(null, false);
             }
@@ -606,7 +536,7 @@ export function FaultLineApp() {
     trackEvent("camera_start_click", { stationId });
 
     try {
-      await ensureLandmarker("lite");
+      await ensureLandmarker();
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
           facingMode: "environment",
@@ -665,7 +595,7 @@ export function FaultLineApp() {
     setMode("video");
 
     try {
-      await ensureLandmarker("full");
+      await ensureLandmarker();
       analyzerRef.current.setThresholds(thresholdsRef.current);
       analyzerRef.current.reset(stationId);
       savedForRunRef.current = false;
@@ -680,7 +610,7 @@ export function FaultLineApp() {
       const video = videoRef.current;
       // Mute before awaiting so iOS Safari/PWA always permits programmatic video.play().
       video.muted = true;
-      await ensureLandmarker("full");
+      await ensureLandmarker();
       if (video.ended || savedForRunRef.current) {
         video.currentTime = 0;
         analyzerRef.current.reset(stationId);
