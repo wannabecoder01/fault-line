@@ -132,6 +132,13 @@ export function FaultLineApp() {
   const landmarkerTierRef = useRef<"lite" | "full" | null>(null);
   const landmarkerLoadingRef = useRef<Promise<PoseLandmarkerType> | null>(null);
   const savedForRunRef = useRef<boolean>(false);
+  const lastUiCommitRef = useRef<{ ts: number; reps: number; fault: boolean; phase: string; state: string }>({
+    ts: 0,
+    reps: -1,
+    fault: false,
+    phase: "",
+    state: "",
+  });
   const rafRef = useRef<number | null>(null);
   const lastVideoTimeRef = useRef<number>(-1);
   const lastDetectTsRef = useRef<number>(0);
@@ -510,8 +517,26 @@ export function FaultLineApp() {
                   ? video.currentTime
                   : (Date.now() - sessionStartMsRef.current) / 1000;
               const metrics = analyzerRef.current.processFrame(primary, sec);
-              drawSkeleton(primary, metrics.isCurrentFault);
-              setLiveMetrics(metrics);
+              // Draw the One-Euro smoothed pose (never raw jumpy landmarks).
+              drawSkeleton(analyzerRef.current.getSmoothedLandmarks() ?? primary, metrics.isCurrentFault);
+              const nowMs = performance.now();
+              const prevUi = lastUiCommitRef.current;
+              const importantChange =
+                metrics.totalReps !== prevUi.reps ||
+                metrics.isCurrentFault !== prevUi.fault ||
+                metrics.phaseLabel !== prevUi.phase ||
+                metrics.intervalState !== prevUi.state;
+              // Throttle steady-state React re-renders to ~8 Hz so iPhone playback stays smooth.
+              if (importantChange || nowMs - prevUi.ts >= 120) {
+                lastUiCommitRef.current = {
+                  ts: nowMs,
+                  reps: metrics.totalReps,
+                  fault: metrics.isCurrentFault,
+                  phase: metrics.phaseLabel,
+                  state: metrics.intervalState,
+                };
+                setLiveMetrics(metrics);
+              }
             } else {
               drawSkeleton(null, false);
             }

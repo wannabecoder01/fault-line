@@ -247,7 +247,7 @@ export class HyroxSessionAnalyzer {
   private thresholds: CoachThresholds;
 
   private smoothed: NormalizedLandmark[] | null = null;
-  private oneEuro = new PoseOneEuroFilter(1.6, 0.08, 1.0);
+  private oneEuro = new PoseOneEuroFilter(1.0, 0.015, 1.0);
   private prevHipY: number | null = null;
   private intervalState: IntervalState = "IDLE";
   private lastMotionTime = 0;
@@ -288,6 +288,10 @@ export class HyroxSessionAnalyzer {
 
   setThresholds(next: CoachThresholds) {
     this.thresholds = next;
+  }
+
+  getSmoothedLandmarks(): NormalizedLandmark[] | null {
+    return this.smoothed;
   }
 
   reset(nextStation?: HyroxStationId) {

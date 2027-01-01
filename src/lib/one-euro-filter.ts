@@ -1,7 +1,6 @@
 /**
- * One-Euro Filter (Casiez et al., CHI 2012) for smooth, low-latency pose landmarks.
- * Cuts jitter when the athlete holds still at the bottom of a squat/lunge while
- * tracking fast explosive movements (burpees, wall ball throws) with minimal lag.
+ * One-Euro Filter (Casiez et al., CHI 2012) tuned for normalized [0..1] gym pose landmarks.
+ * Smooths out single-frame jitter when holding still while staying responsive on fast reps.
  */
 
 class LowPassFilter {
@@ -19,7 +18,7 @@ class LowPassFilter {
   }
 
   last(): number {
-    return this.y ?? 0;
+    return this.s ?? this.y ?? 0;
   }
 
   hasValue(): boolean {
@@ -55,12 +54,20 @@ class OneEuroScalar {
       return this.xFilter.filterWithAlpha(value, 1);
     }
 
-    const te = Math.max(1 / 240, Math.min(0.25, timestampSec - this.lastTs));
+    const rawDt = timestampSec - this.lastTs;
+    // Ignore duplicate or slightly backward timestamps on variable-framerate iOS video.
+    if (rawDt <= 0.001) {
+      return this.xFilter.last();
+    }
+
+    const te = Math.max(1 / 60, Math.min(0.2, rawDt));
     this.lastTs = timestampSec;
 
-    const dx = this.xFilter.hasValue()
+    const rawDx = this.xFilter.hasValue()
       ? (value - this.xFilter.last()) / te
       : 0;
+    // Clamp outlier velocity spikes so a single noisy MediaPipe frame cannot break smoothing.
+    const dx = Math.max(-4, Math.min(4, rawDx));
     const edx = this.dxFilter.filterWithAlpha(dx, smoothingFactor(te, this.dCutoff));
     const cutoff = this.minCutoff + this.beta * Math.abs(edx);
     return this.xFilter.filterWithAlpha(value, smoothingFactor(te, cutoff));
@@ -84,8 +91,8 @@ export class PoseOneEuroFilter {
   private filters: Array<[OneEuroScalar, OneEuroScalar, OneEuroScalar]> = [];
 
   constructor(
-    private minCutoff = 1.6,
-    private beta = 0.08,
+    private minCutoff = 1.0,
+    private beta = 0.015,
     private dCutoff = 1.0,
   ) {}
 
