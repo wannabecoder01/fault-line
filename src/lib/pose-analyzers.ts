@@ -652,6 +652,9 @@ export class HyroxSessionAnalyzer {
         this.inRepBottom &&
         shoulderFloorRatio >= cfg.minStandingHeightRatio
       ) {
+        if (ankleStaggerRatio !== null) {
+          this.maxStaggerRatioInRep = Math.max(this.maxStaggerRatioInRep, ankleStaggerRatio);
+        }
         if (timestampSec - this.repStartTime >= cfg.minRepDurationSec) {
           let faultCode: string | null = null;
           let message = "Good rep. Keep your feet even when you land.";
@@ -687,6 +690,11 @@ export class HyroxSessionAnalyzer {
         this.inRepBottom = false;
         this.resetRepTrackers();
       } else {
+        // Keep sampling ankle stagger while rising out of the floor/landing so a 1-frame
+        // timing shift between Safari and the Home Screen app never misses a staggered landing.
+        if (this.inRepBottom && ankleStaggerRatio !== null) {
+          this.maxStaggerRatioInRep = Math.max(this.maxStaggerRatioInRep, ankleStaggerRatio);
+        }
         phaseLabel = this.intervalState === "ACTIVE_SET" ? "Jump / Reset" : "Ready";
       }
     } else {
