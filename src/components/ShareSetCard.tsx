@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Check, Copy, Share2, X } from "lucide-react";
 import { HYROX_STATION_MAP } from "@/lib/hyrox-rules";
 import type { HyroxSessionSummary } from "@/lib/pose-analyzers";
@@ -442,6 +443,20 @@ export function ShareSetCard({ summary, username }: ShareSetCardProps) {
   }, [open, theme, renderPreview]);
 
   useEffect(() => {
+    if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  useEffect(() => {
     return () => {
       if (previewUrl) URL.revokeObjectURL(previewUrl);
     };
@@ -509,134 +524,140 @@ export function ShareSetCard({ summary, username }: ShareSetCardProps) {
         Share sticker
       </button>
 
-      {open && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
-          onClick={() => setOpen(false)}
-        >
+      {open &&
+        typeof document !== "undefined" &&
+        createPortal(
           <div
-            className="w-full max-w-sm rounded-xl border border-[#e6e4de] bg-white p-4 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Story Sticker Preview"
+            className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+            onClick={() => setOpen(false)}
           >
-            <div className="flex items-center justify-between border-b border-[#f0efe9] pb-3">
-              <div>
-                <h3 className="text-sm font-semibold text-[#141413]">
-                  Story Sticker
-                </h3>
-                <p className="text-[11px] text-[#686762]">
-                  Transparent PNG · drop over your Story photo
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                aria-label="Close sticker preview"
-                className="flex h-7 w-7 items-center justify-center rounded-md text-[#686762] transition hover:bg-[#f1f0ec] hover:text-[#141413]"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            {/* Live Transparency Preview Backdrop */}
             <div
-              className="relative mt-3 aspect-square w-full overflow-hidden rounded-lg border border-[#e6e4de]"
-              style={{
-                backgroundColor: theme === "light" ? "#262624" : "#eceae3",
-                backgroundImage:
-                  theme === "light"
-                    ? "linear-gradient(45deg, #1b1b19 25%, transparent 25%), linear-gradient(-45deg, #1b1b19 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #1b1b19 75%), linear-gradient(-45deg, transparent 75%, #1b1b19 75%)"
-                    : "linear-gradient(45deg, #dfddd6 25%, transparent 25%), linear-gradient(-45deg, #dfddd6 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #dfddd6 75%), linear-gradient(-45deg, transparent 75%, #dfddd6 75%)",
-                backgroundSize: "24px 24px",
-                backgroundPosition: "0 0, 0 12px, 12px -12px, -12px 0",
-              }}
+              className="w-full max-w-[340px] rounded-xl border border-[#e6e4de] bg-white p-3.5 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
             >
-              {previewUrl && !busy ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={previewUrl}
-                  alt="Transparent Fault Line story sticker preview"
-                  className="h-full w-full object-contain"
-                />
-              ) : (
-                <div className="flex h-full items-center justify-center font-mono text-xs text-[#8d8c86]">
-                  Rendering sticker...
+              <div className="flex items-center justify-between border-b border-[#f0efe9] pb-2.5">
+                <div>
+                  <h3 className="text-sm font-semibold text-[#141413]">
+                    Story Sticker
+                  </h3>
+                  <p className="text-[11px] text-[#686762]">
+                    Transparent PNG · drop over your Story photo
+                  </p>
                 </div>
-              )}
-            </div>
-
-            {/* Ink Toggle */}
-            <div className="mt-3 flex items-center justify-between gap-2">
-              <span className="font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-[#686762]">
-                Ink color
-              </span>
-              <div className="flex items-center gap-1 rounded-md border border-[#e6e4de] bg-[#fafaf8] p-0.5">
                 <button
                   type="button"
-                  onClick={() => setTheme("light")}
-                  className={`rounded px-3 py-1 text-[11px] font-medium transition ${
-                    theme === "light"
-                      ? "bg-[#141413] text-white"
-                      : "text-[#686762] hover:text-[#141413]"
-                  }`}
+                  onClick={() => setOpen(false)}
+                  aria-label="Close sticker preview"
+                  className="flex h-7 w-7 items-center justify-center rounded-md text-[#686762] transition hover:bg-[#f1f0ec] hover:text-[#141413]"
                 >
-                  White
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {/* Live Transparency Preview Backdrop */}
+              <div
+                className="relative mx-auto mt-3 aspect-square max-h-[48vh] w-full overflow-hidden rounded-lg border border-[#e6e4de]"
+                style={{
+                  backgroundColor: theme === "light" ? "#262624" : "#eceae3",
+                  backgroundImage:
+                    theme === "light"
+                      ? "linear-gradient(45deg, #1b1b19 25%, transparent 25%), linear-gradient(-45deg, #1b1b19 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #1b1b19 75%), linear-gradient(-45deg, transparent 75%, #1b1b19 75%)"
+                      : "linear-gradient(45deg, #dfddd6 25%, transparent 25%), linear-gradient(-45deg, #dfddd6 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #dfddd6 75%), linear-gradient(-45deg, transparent 75%, #dfddd6 75%)",
+                  backgroundSize: "24px 24px",
+                  backgroundPosition: "0 0, 0 12px, 12px -12px, -12px 0",
+                }}
+              >
+                {previewUrl && !busy ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={previewUrl}
+                    alt="Transparent Fault Line story sticker preview"
+                    className="h-full w-full object-contain"
+                  />
+                ) : (
+                  <div className="flex h-full items-center justify-center font-mono text-xs text-[#8d8c86]">
+                    Rendering sticker...
+                  </div>
+                )}
+              </div>
+
+              {/* Ink Toggle */}
+              <div className="mt-3 flex items-center justify-between gap-2">
+                <span className="font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-[#686762]">
+                  Ink color
+                </span>
+                <div className="flex items-center gap-1 rounded-md border border-[#e6e4de] bg-[#fafaf8] p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setTheme("light")}
+                    className={`rounded px-3 py-1 text-[11px] font-medium transition ${
+                      theme === "light"
+                        ? "bg-[#141413] text-white"
+                        : "text-[#686762] hover:text-[#141413]"
+                    }`}
+                  >
+                    White
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTheme("dark")}
+                    className={`rounded px-3 py-1 text-[11px] font-medium transition ${
+                      theme === "dark"
+                        ? "bg-[#141413] text-white"
+                        : "text-[#686762] hover:text-[#141413]"
+                    }`}
+                  >
+                    Dark
+                  </button>
+                </div>
+              </div>
+
+              {/* Share & Copy Actions */}
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={handleCopy}
+                  disabled={busy}
+                  className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-[#d6d3cb] bg-white px-3 text-xs font-medium text-[#141413] transition hover:border-[#141413] disabled:opacity-60"
+                >
+                  {statusMsg === "Copied" ? (
+                    <>
+                      <Check className="h-3.5 w-3.5" />
+                      Copied
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" />
+                      Copy PNG
+                    </>
+                  )}
                 </button>
                 <button
                   type="button"
-                  onClick={() => setTheme("dark")}
-                  className={`rounded px-3 py-1 text-[11px] font-medium transition ${
-                    theme === "dark"
-                      ? "bg-[#141413] text-white"
-                      : "text-[#686762] hover:text-[#141413]"
-                  }`}
+                  onClick={handleShare}
+                  disabled={busy}
+                  className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md bg-[#141413] px-3 text-xs font-medium text-white transition hover:bg-[#2a2a28] disabled:opacity-60"
                 >
-                  Dark
+                  {statusMsg === "Saved" ? (
+                    <>
+                      <Check className="h-3.5 w-3.5" />
+                      Saved
+                    </>
+                  ) : (
+                    <>
+                      <Share2 className="h-3.5 w-3.5" />
+                      Share / Save
+                    </>
+                  )}
                 </button>
               </div>
             </div>
-
-            {/* Share & Copy Actions */}
-            <div className="mt-3 grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={handleCopy}
-                disabled={busy}
-                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-[#d6d3cb] bg-white px-3 text-xs font-medium text-[#141413] transition hover:border-[#141413] disabled:opacity-60"
-              >
-                {statusMsg === "Copied" ? (
-                  <>
-                    <Check className="h-3.5 w-3.5" />
-                    Copied
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-3.5 w-3.5" />
-                    Copy PNG
-                  </>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={handleShare}
-                disabled={busy}
-                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md bg-[#141413] px-3 text-xs font-medium text-white transition hover:bg-[#2a2a28] disabled:opacity-60"
-              >
-                {statusMsg === "Saved" ? (
-                  <>
-                    <Check className="h-3.5 w-3.5" />
-                    Saved
-                  </>
-                ) : (
-                  <>
-                    <Share2 className="h-3.5 w-3.5" />
-                    Share / Save
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body,
+        )}
     </>
   );
 }
