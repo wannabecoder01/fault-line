@@ -428,6 +428,9 @@ export function FaultLineApp() {
   const runDetectionLoop = useCallback(
     (inputMode: "camera" | "video") => {
       let lastRunMs = 0;
+      let lastAdvanceMs = performance.now();
+      let retriedPlay = false;
+      let reportedStall = false;
       const tick = () => {
         const video = videoRef.current;
         const lm = landmarkerRef.current;
@@ -469,6 +472,43 @@ export function FaultLineApp() {
               "POSE_FRAME_ERROR",
               err instanceof Error ? err.message : "Frame detection failed",
               { stationId },
+            );
+          } finally {
+            // Reset stall timer after inference (including any cold first-frame WebGL shader compile).
+            lastAdvanceMs = performance.now();
+          }
+        }
+
+        if (inputMode === "video" && !video.ended) {
+          const stalledFor = performance.now() - lastAdvanceMs;
+          if (!retriedPlay && stalledFor > 4000) {
+            retriedPlay = true;
+            video.muted = true;
+            video.play().catch(() => {});
+            reportClientError(
+              "VIDEO_STALL_RETRY",
+              "Video paused or stalled on first run; retried playback automatically.",
+              {
+                stationId,
+                readyState: video.readyState,
+                paused: video.paused,
+                currentTime: Number(video.currentTime.toFixed(2)),
+              },
+            );
+          } else if (!reportedStall && stalledFor > 9000) {
+            reportedStall = true;
+            setErrorMsg(
+              "Video stalled on first load. Tap Reset and analyze once more.",
+            );
+            reportClientError(
+              "VIDEO_STALL_TIMEOUT",
+              "Video stayed stalled for over 9s during analysis.",
+              {
+                stationId,
+                readyState: video.readyState,
+                paused: video.paused,
+                currentTime: Number(video.currentTime.toFixed(2)),
+              },
             );
           }
         }
@@ -623,6 +663,20 @@ export function FaultLineApp() {
         savedForRunRef.current = false;
         lastMetricsKeyRef.current = "";
         setSummary(null);
+      }
+      // Wait briefly for cold iOS PWA QuickTime decoder to buffer frame 1 before playing.
+      if (video.readyState < 2) {
+        await new Promise<void>((resolve) => {
+          const timer = window.setTimeout(resolve, 2000);
+          video.addEventListener(
+            "loadeddata",
+            () => {
+              window.clearTimeout(timer);
+              resolve();
+            },
+            { once: true },
+          );
+        });
       }
       setIsTracking(true);
       await video.play();
@@ -954,7 +1008,21 @@ export function FaultLineApp() {
                         src={mode === "video" ? (videoUrl ?? undefined) : undefined}
                         playsInline
                         muted
+                        preload="auto"
                         controls={mode === "video" && !isTracking}
+                        onError={() => {
+                          if (mode !== "video" || !videoUrl) return;
+                          const code = videoRef.current?.error?.code ?? null;
+                          setIsTracking(false);
+                          setErrorMsg(
+                            "Could not load this clip on the first try. Tap Reset and upload again.",
+                          );
+                          reportClientError(
+                            "VIDEO_DECODE_ERROR",
+                            `HTMLVideoElement decode error (code ${code ?? "unknown"})`,
+                            { stationId, mediaErrorCode: code },
+                          );
+                        }}
                         className="aspect-video w-full object-contain"
                       />
                       <canvas
