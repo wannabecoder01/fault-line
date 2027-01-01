@@ -12,6 +12,14 @@ import {
   getActiveCoachConfig,
 } from "@/lib/supabase";
 
+import {
+  checkRateLimit,
+  csrfBlockResponse,
+  getClientIp,
+  isSameOriginRequest,
+  rateLimitResponse,
+} from "@/lib/security";
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
@@ -28,12 +36,16 @@ function extractJsonObject(raw: string): Record<string, unknown> | null {
 }
 
 export async function POST(request: Request) {
+  if (!isSameOriginRequest(request)) return csrfBlockResponse();
   if (!isAdminConfigured()) {
     return NextResponse.json({ error: "Admin key not configured." }, { status: 503 });
   }
   if (!isAdminRequestAuthenticated(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+
+  const rl = checkRateLimit("admin-ai-suggest", getClientIp(request), 10, 5 * 60_000);
+  if (!rl.allowed) return rateLimitResponse(rl.retryAfterSec);
 
   const body = (await request.json().catch(() => ({}))) as {
     provider?: "auto" | "gemini" | "anthropic";

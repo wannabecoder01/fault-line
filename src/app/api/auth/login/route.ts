@@ -8,6 +8,15 @@ import {
 } from "@/lib/auth";
 import { getSupabaseAdmin } from "@/lib/supabase";
 
+import {
+  checkRateLimit,
+  clearRateLimit,
+  csrfBlockResponse,
+  getClientIp,
+  isSameOriginRequest,
+  rateLimitResponse,
+} from "@/lib/security";
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
@@ -17,6 +26,16 @@ const LoginSchema = z.object({
 });
 
 export async function POST(request: Request) {
+  if (!isSameOriginRequest(request)) return csrfBlockResponse();
+  const ip = getClientIp(request);
+  const rl = checkRateLimit("auth-login", ip, 10, 10 * 60_000);
+  if (!rl.allowed) {
+    return rateLimitResponse(
+      rl.retryAfterSec,
+      `Too many sign-in attempts. Try again in ${rl.retryAfterSec}s.`,
+    );
+  }
+
   const sb = getSupabaseAdmin();
   if (!sb) {
     return NextResponse.json(
@@ -68,6 +87,7 @@ export async function POST(request: Request) {
       (profile?.display_name as string | undefined) ??
       String(data.user.user_metadata?.display_name ?? username);
 
+    clearRateLimit("auth-login", ip);
     const res = NextResponse.json({
       ok: true,
       user: { id: data.user.id, username, displayName, email },

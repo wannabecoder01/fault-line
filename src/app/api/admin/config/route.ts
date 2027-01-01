@@ -14,6 +14,11 @@ import {
   getSupabaseAdmin,
 } from "@/lib/supabase";
 
+import {
+  csrfBlockResponse,
+  isSameOriginRequest,
+} from "@/lib/security";
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
@@ -58,6 +63,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  if (!isSameOriginRequest(request)) return csrfBlockResponse();
   const blocked = guard(request);
   if (blocked) return blocked;
 

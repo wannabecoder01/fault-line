@@ -3,6 +3,14 @@ import { z } from "zod";
 import { getUserFromRequest } from "@/lib/auth";
 import { logErrorEvent, saveHyroxFeedback } from "@/lib/supabase";
 
+import {
+  checkRateLimit,
+  csrfBlockResponse,
+  getClientIp,
+  isSameOriginRequest,
+  rateLimitResponse,
+} from "@/lib/security";
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
@@ -17,6 +25,10 @@ const FeedbackSchema = z.object({
 });
 
 export async function POST(request: Request) {
+  if (!isSameOriginRequest(request)) return csrfBlockResponse();
+  const rl = checkRateLimit("feedback-post", getClientIp(request), 30, 60_000);
+  if (!rl.allowed) return rateLimitResponse(rl.retryAfterSec);
+
   try {
     const body = await request.json();
     const parsed = FeedbackSchema.safeParse(body);

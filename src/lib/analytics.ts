@@ -3,6 +3,18 @@
 const SESSION_KEY = "faultline_session_id_v1";
 const DEVICE_KEY = "faultline_device_id_v1";
 
+export interface DeviceInfo {
+  deviceType: "iPhone" | "Android" | "Tablet" | "Desktop";
+  os: string;
+  browser: string;
+  screen: string;
+  viewport: string;
+  dpr: number;
+  touch: boolean;
+  timezone: string;
+  summary: string;
+}
+
 export function getClientSessionId(): string {
   if (typeof window === "undefined") return "ssr";
   try {
@@ -39,6 +51,26 @@ export function getDeviceId(): string {
   }
 }
 
+function detectOs(ua: string): string {
+  const ios = ua.match(/OS (\d+)[._](\d+)/i);
+  if (/iPhone|iPad|iPod/i.test(ua)) return ios ? `iOS ${ios[1]}.${ios[2]}` : "iOS";
+  const and = ua.match(/Android (\d+(?:\.\d+)?)/i);
+  if (and) return `Android ${and[1]}`;
+  if (/Windows NT 10/i.test(ua)) return "Windows";
+  if (/Mac OS X/i.test(ua)) return "macOS";
+  if (/CrOS/i.test(ua)) return "ChromeOS";
+  if (/Linux/i.test(ua)) return "Linux";
+  return "Unknown OS";
+}
+
+function detectBrowser(ua: string): string {
+  if (/Edg\//i.test(ua)) return "Edge";
+  if (/CriOS|Chrome\//i.test(ua) && !/Edg\//i.test(ua)) return "Chrome";
+  if (/FxiOS|Firefox\//i.test(ua)) return "Firefox";
+  if (/Safari\//i.test(ua) && !/Chrome|CriOS/i.test(ua)) return "Safari";
+  return "Browser";
+}
+
 export function getDeviceType(): "iPhone" | "Android" | "Tablet" | "Desktop" {
   if (typeof navigator === "undefined") return "Desktop";
   const ua = navigator.userAgent;
@@ -46,6 +78,50 @@ export function getDeviceType(): "iPhone" | "Android" | "Tablet" | "Desktop" {
   if (/iPad|Tablet/i.test(ua)) return "Tablet";
   if (/Android/i.test(ua)) return "Android";
   return "Desktop";
+}
+
+export function getDeviceInfo(): DeviceInfo {
+  if (typeof window === "undefined" || typeof navigator === "undefined") {
+    return {
+      deviceType: "Desktop",
+      os: "Unknown OS",
+      browser: "Browser",
+      screen: "0x0",
+      viewport: "0x0",
+      dpr: 1,
+      touch: false,
+      timezone: "UTC",
+      summary: "Desktop",
+    };
+  }
+  const ua = navigator.userAgent;
+  const deviceType = getDeviceType();
+  const os = detectOs(ua);
+  const browser = detectBrowser(ua);
+  const screen = `${window.screen?.width ?? 0}x${window.screen?.height ?? 0}`;
+  const viewport = `${window.innerWidth}x${window.innerHeight}`;
+  const dpr = Number((window.devicePixelRatio || 1).toFixed(1));
+  const touch = (navigator.maxTouchPoints ?? 0) > 0;
+  let timezone = "UTC";
+  try {
+    timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch {}
+  return {
+    deviceType,
+    os,
+    browser,
+    screen,
+    viewport,
+    dpr,
+    touch,
+    timezone,
+    summary: `${deviceType} · ${os} · ${browser} · ${screen}`,
+  };
+}
+
+export function getDeviceLabel(): string {
+  const info = getDeviceInfo();
+  return `${info.deviceType} · ${info.browser}`.slice(0, 40);
 }
 
 export function trackEvent(
@@ -56,14 +132,18 @@ export function trackEvent(
   },
 ) {
   if (typeof window === "undefined") return;
+  const deviceInfo = getDeviceInfo();
   const payload = {
     eventName,
     sessionId: getClientSessionId(),
     deviceId: getDeviceId(),
     pagePath: window.location.pathname,
     stationId: options?.stationId ?? null,
-    deviceType: getDeviceType(),
-    properties: options?.properties ?? {},
+    deviceType: `${deviceInfo.deviceType} · ${deviceInfo.browser}`.slice(0, 40),
+    properties: {
+      ...(options?.properties ?? {}),
+      deviceInfo,
+    },
   };
 
   const body = JSON.stringify(payload);
@@ -89,6 +169,7 @@ export function reportClientError(
   context?: Record<string, unknown>,
 ) {
   if (typeof window === "undefined") return;
+  const deviceInfo = getDeviceInfo();
   fetch("/api/logs", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -100,7 +181,8 @@ export function reportClientError(
       context: {
         ...context,
         pagePath: window.location.pathname,
-        deviceType: getDeviceType(),
+        deviceType: deviceInfo.deviceType,
+        deviceInfo,
       },
     }),
     keepalive: true,

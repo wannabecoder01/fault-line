@@ -7,6 +7,15 @@ import {
 } from "@/lib/auth";
 import { getSupabaseAdmin } from "@/lib/supabase";
 
+import {
+  RESERVED_USERNAMES,
+  checkRateLimit,
+  csrfBlockResponse,
+  getClientIp,
+  isSameOriginRequest,
+  rateLimitResponse,
+} from "@/lib/security";
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
@@ -21,10 +30,19 @@ const SignupSchema = z.object({
       "Username can only use letters, numbers, dots, underscores, or dashes.",
     ),
   email: z.string().trim().email("Enter a valid email address."),
-  password: z.string().min(6, "Password must be at least 6 characters.").max(128),
+  password: z.string().min(8, "Password must be at least 8 characters.").max(128),
 });
 
 export async function POST(request: Request) {
+  if (!isSameOriginRequest(request)) return csrfBlockResponse();
+  const rl = checkRateLimit("auth-signup", getClientIp(request), 5, 15 * 60_000);
+  if (!rl.allowed) {
+    return rateLimitResponse(
+      rl.retryAfterSec,
+      `Too many accounts created from this network. Wait ${rl.retryAfterSec}s.`,
+    );
+  }
+
   const sb = getSupabaseAdmin();
   if (!sb) {
     return NextResponse.json(
@@ -45,6 +63,12 @@ export async function POST(request: Request) {
 
     const displayName = parsed.data.username;
     const username = displayName.toLowerCase();
+    if (RESERVED_USERNAMES.has(username)) {
+      return NextResponse.json(
+        { error: "That username is reserved. Please choose another." },
+        { status: 400 },
+      );
+    }
     const email = parsed.data.email.toLowerCase();
     const password = parsed.data.password;
 

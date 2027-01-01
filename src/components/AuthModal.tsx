@@ -135,9 +135,10 @@ export function AuthModal({
                   required
                   minLength={3}
                   maxLength={24}
+                  autoComplete="username"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder="e.g. gagan_rai"
+                  placeholder="e.g. runner_01"
                   className="w-full rounded-md border border-[#d6d3cb] bg-[#fafaf8] px-3 py-2 text-sm outline-none focus:border-[#141413]"
                 />
               </div>
@@ -148,6 +149,7 @@ export function AuthModal({
                 <input
                   type="email"
                   required
+                  autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="you@example.com"
@@ -163,9 +165,10 @@ export function AuthModal({
               <input
                 type="text"
                 required
+                autoComplete="username"
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
-                placeholder="gagan_rai or you@example.com"
+                placeholder="username or you@example.com"
                 className="w-full rounded-md border border-[#d6d3cb] bg-[#fafaf8] px-3 py-2 text-sm outline-none focus:border-[#141413]"
               />
             </div>
@@ -179,10 +182,11 @@ export function AuthModal({
               <input
                 type={showPassword ? "text" : "password"}
                 required
-                minLength={tab === "signup" ? 6 : 1}
+                minLength={tab === "signup" ? 8 : 1}
+                autoComplete={tab === "signup" ? "new-password" : "current-password"}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder={tab === "signup" ? "At least 6 characters" : "Enter password"}
+                placeholder={tab === "signup" ? "At least 8 characters" : "Enter password"}
                 className="w-full rounded-md border border-[#d6d3cb] bg-[#fafaf8] px-3 py-2 pr-9 text-sm outline-none focus:border-[#141413]"
               />
               <button
@@ -197,7 +201,7 @@ export function AuthModal({
           </div>
 
           {error && (
-            <p className="rounded-md border border-[#141413] bg-[#f7f7f4] px-3 py-2 text-xs text-[#141413]">
+            <p className="rounded-md border border-[#D20A2E]/35 bg-[#D20A2E]/[0.05] px-3 py-2 text-xs text-[#a80824]">
               {error}
             </p>
           )}

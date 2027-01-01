@@ -3,10 +3,19 @@ import { getUserFromRequest } from "@/lib/auth";
 import { HYROX_STATION_MAP, type HyroxStationId } from "@/lib/hyrox-rules";
 import { getSupabaseAdmin, type HyroxSessionRow } from "@/lib/supabase";
 
+import {
+  checkRateLimit,
+  getClientIp,
+  rateLimitResponse,
+} from "@/lib/security";
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
+  const rl = checkRateLimit("leaderboard-get", getClientIp(request), 90, 60_000);
+  if (!rl.allowed) return rateLimitResponse(rl.retryAfterSec);
+
   const sb = getSupabaseAdmin();
   if (!sb) {
     return NextResponse.json({ station: "all", entries: [] });

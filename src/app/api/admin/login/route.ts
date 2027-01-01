@@ -9,6 +9,15 @@ import {
   verifyAdminPassword,
 } from "@/lib/admin-auth";
 
+import {
+  checkRateLimit,
+  clearRateLimit,
+  csrfBlockResponse,
+  getClientIp,
+  isSameOriginRequest,
+  rateLimitResponse,
+} from "@/lib/security";
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
@@ -26,10 +35,20 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  if (!isSameOriginRequest(request)) return csrfBlockResponse();
   if (!isAdminConfigured()) {
     return NextResponse.json(
       { error: "ADMIN_DASHBOARD_KEY is not configured yet." },
       { status: 503 },
+    );
+  }
+
+  const ip = getClientIp(request);
+  const limit = checkRateLimit("admin-login", ip, 6, 15 * 60_000);
+  if (!limit.allowed) {
+    return rateLimitResponse(
+      limit.retryAfterSec,
+      `Too many admin attempts. Try again in ${limit.retryAfterSec}s.`,
     );
   }
 
@@ -50,6 +69,7 @@ export async function POST(request: Request) {
       );
     }
 
+    clearRateLimit("admin-login", ip);
     const token = createSessionToken();
     const res = NextResponse.json({ ok: true });
     res.cookies.set(

@@ -78,7 +78,7 @@ function TrendBadge({ delta }: { delta: number | null }) {
   }
   if (delta < 0) {
     return (
-      <span className="inline-flex items-center gap-0.5 rounded-sm bg-[#141413] px-1.5 py-0.5 font-mono text-[10px] font-medium text-white">
+      <span className="inline-flex items-center gap-0.5 rounded-sm bg-[#D20A2E] px-1.5 py-0.5 font-mono text-[10px] font-medium text-white">
         <ArrowDownRight className="h-3 w-3" />
         {delta}% dip
       </span>
@@ -183,7 +183,11 @@ export function ProgressView({ user, onOpenAuth }: ProgressViewProps) {
           <p className="font-mono text-[10px] uppercase tracking-[0.08em] text-[#686762]">
             Penalty Risk Total
           </p>
-          <p className="mt-1 font-mono text-2xl font-semibold tabular-nums">
+          <p
+            className={`mt-1 font-mono text-2xl font-semibold tabular-nums ${
+              (data?.overview.totalPenaltySec ?? 0) > 0 ? "text-[#D20A2E]" : "text-[#141413]"
+            }`}
+          >
             {data?.overview.totalPenaltySec ?? 0}s
           </p>
           <p className="mt-1 font-mono text-[10px] text-[#8d8c86]">
@@ -255,7 +259,7 @@ export function ProgressView({ user, onOpenAuth }: ProgressViewProps) {
                       : `${st.cleanSets}/${st.sessionsCount} clean sets`}
                   </span>
                   {st.topFaultCode && (
-                    <span className="truncate font-mono text-[10px] text-[#141413]">
+                    <span className="truncate font-mono text-[10px] text-[#D20A2E]">
                       Focus: {FAULT_LABELS[st.topFaultCode] ?? st.topFaultCode}
                     </span>
                   )}
@@ -289,7 +293,13 @@ export function ProgressView({ user, onOpenAuth }: ProgressViewProps) {
                       {new Date(s.created_at).toLocaleString()}
                     </p>
                   </div>
-                  <span className="rounded-sm bg-[#f1f0ec] px-2 py-0.5 font-mono text-[10px] font-medium text-[#141413]">
+                  <span
+                    className={`rounded-sm px-2 py-0.5 font-mono text-[10px] font-medium ${
+                      isPen && (s.total_reps === 0 || s.estimated_penalty_sec > 0)
+                        ? "bg-[#D20A2E]/10 text-[#a80824]"
+                        : "bg-[#f1f0ec] text-[#141413]"
+                    }`}
+                  >
                     {isPen
                       ? s.total_reps === 0
                         ? "0 reps"

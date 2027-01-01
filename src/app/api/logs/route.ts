@@ -1,13 +1,31 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import {
   isAdminConfigured,
   isAdminRequestAuthenticated,
 } from "@/lib/admin-auth";
 import { getUserFromRequest } from "@/lib/auth";
+import {
+  checkRateLimit,
+  csrfBlockResponse,
+  getClientIp,
+  isSameOriginRequest,
+  jsonByteSize,
+  rateLimitResponse,
+} from "@/lib/security";
 import { fetchAdminSnapshot, logErrorEvent } from "@/lib/supabase";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+const ClientErrorSchema = z.object({
+  source: z.enum(["client", "server", "camera", "pose"]).optional(),
+  severity: z.enum(["error", "warning", "info"]).optional(),
+  errorCode: z.string().max(80).optional(),
+  message: z.string().min(1).max(1500),
+  deviceId: z.string().max(80).nullable().optional(),
+  context: z.record(z.string(), z.unknown()).optional(),
+});
 
 export async function GET(request: Request) {
   if (!isAdminConfigured()) {
@@ -30,28 +48,33 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  if (!isSameOriginRequest(request)) return csrfBlockResponse();
+  const rl = checkRateLimit("logs-post", getClientIp(request), 30, 60_000);
+  if (!rl.allowed) return rateLimitResponse(rl.retryAfterSec);
+
   try {
-    const body = (await request.json()) as {
-      source?: "client" | "server" | "camera" | "pose";
-      severity?: "error" | "warning" | "info";
-      errorCode?: string;
-      message?: string;
-      deviceId?: string | null;
-      context?: Record<string, unknown>;
-    };
+    const raw = await request.json();
+    const parsed = ClientErrorSchema.safeParse(raw);
+    if (!parsed.success) {
+      return NextResponse.json({ ok: false, error: "Invalid error payload." }, { status: 400 });
+    }
+    const ctx = parsed.data.context ?? {};
+    if (jsonByteSize(ctx) > 4096) {
+      return NextResponse.json({ ok: false, error: "Error context too large." }, { status: 413 });
+    }
 
     const { user } = await getUserFromRequest(request);
     const result = await logErrorEvent({
-      source: body.source ?? "client",
-      severity: body.severity ?? "error",
-      errorCode: body.errorCode ?? "CLIENT_ERROR",
-      message: body.message ?? "Client error",
+      source: parsed.data.source ?? "client",
+      severity: parsed.data.severity ?? "error",
+      errorCode: parsed.data.errorCode ?? "CLIENT_ERROR",
+      message: parsed.data.message,
       userId: user?.id ?? null,
       username: user?.username ?? null,
-      deviceId: body.deviceId ?? null,
+      deviceId: parsed.data.deviceId ?? null,
       context: {
-        ...body.context,
-        userAgent: request.headers.get("user-agent") ?? "unknown",
+        ...ctx,
+        userAgent: (request.headers.get("user-agent") ?? "unknown").slice(0, 240),
       },
     });
 

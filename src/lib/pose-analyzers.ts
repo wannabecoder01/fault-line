@@ -12,6 +12,7 @@ import {
   HYROX_STATION_MAP,
   type HyroxStationId,
 } from "./hyrox-rules";
+import { PoseOneEuroFilter } from "./one-euro-filter";
 
 export interface NormalizedLandmark {
   x: number;
@@ -31,6 +32,8 @@ export interface HyroxRepEvent {
   faultCode: string | null;
   message: string;
   keyMetricLabel: string;
+  repDurationSec?: number;
+  depthMetric?: number;
 }
 
 export interface LiveFrameMetrics {
@@ -62,6 +65,9 @@ export interface HyroxSessionSummary {
   topIssues: Array<{ faultCode: string; count: number; fix: string }>;
   efficiencyTips: string[];
   trackedFrames?: number;
+  avgTempoSec?: number | null;
+  tempoNote?: string | null;
+  fatigueDriftNote?: string | null;
 }
 
 export const FAULT_LABELS: Record<string, string> = {
@@ -241,6 +247,7 @@ export class HyroxSessionAnalyzer {
   private thresholds: CoachThresholds;
 
   private smoothed: NormalizedLandmark[] | null = null;
+  private oneEuro = new PoseOneEuroFilter(1.6, 0.08, 1.0);
   private prevHipY: number | null = null;
   private intervalState: IntervalState = "IDLE";
   private lastMotionTime = 0;
@@ -287,6 +294,7 @@ export class HyroxSessionAnalyzer {
     if (nextStation) this.station = nextStation;
     this.reps = [];
     this.smoothed = null;
+    this.oneEuro.reset();
     this.prevHipY = null;
     this.intervalState = "IDLE";
     this.lastMotionTime = 0;
@@ -337,7 +345,7 @@ export class HyroxSessionAnalyzer {
   }
 
   processFrame(rawPose: NormalizedLandmark[], timestampSec: number): LiveFrameMetrics {
-    this.smoothed = smoothLandmarks(this.smoothed, rawPose, this.thresholds.emaAlpha);
+    this.smoothed = this.oneEuro.filter(rawPose, timestampSec);
     const pose = this.smoothed;
     const side = pickBestSide(pose);
 
@@ -504,6 +512,8 @@ export class HyroxSessionAnalyzer {
             faultCode,
             message,
             keyMetricLabel: `Knee ${Math.round(this.minBottomKneeAngle)}°`,
+            repDurationSec: Number((timestampSec - this.repStartTime).toFixed(2)),
+            depthMetric: Math.round(this.minBottomKneeAngle),
           });
           this.lastCue = message;
           liveFault = outcome === "risk";
@@ -583,6 +593,8 @@ export class HyroxSessionAnalyzer {
             faultCode,
             message,
             keyMetricLabel: `Lean ${Math.round(this.maxTorsoLeanInRep)}°`,
+            repDurationSec: Number((timestampSec - this.repStartTime).toFixed(2)),
+            depthMetric: Math.round(this.maxTorsoLeanInRep),
           });
           this.lastCue = message;
           liveFault = outcome === "risk";
@@ -646,6 +658,8 @@ export class HyroxSessionAnalyzer {
             faultCode,
             message,
             keyMetricLabel: `Drop ${Math.round(this.minShoulderHeightRatio * 100)}%`,
+            repDurationSec: Number((timestampSec - this.repStartTime).toFixed(2)),
+            depthMetric: Math.round(this.minShoulderHeightRatio * 100),
           });
           this.lastCue = message;
           liveFault = outcome === "risk";
@@ -863,6 +877,55 @@ export class HyroxSessionAnalyzer {
       .sort((a, b) => b.count - a.count)
       .slice(0, 3);
 
+    // Rep tempo & fatigue drift analytics
+    const durations = this.reps
+      .map((r) => r.repDurationSec ?? 0)
+      .filter((d) => d > 0.25 && d < 15);
+    const avgTempoSec =
+      durations.length >= 2
+        ? Number((durations.reduce((a, b) => a + b, 0) / durations.length).toFixed(2))
+        : null;
+
+    let tempoNote: string | null = null;
+    if (durations.length >= 4) {
+      const mid = Math.floor(durations.length / 2);
+      const earlyAvg = durations.slice(0, mid).reduce((a, b) => a + b, 0) / mid;
+      const lateAvg = durations.slice(mid).reduce((a, b) => a + b, 0) / (durations.length - mid);
+      const diffPct = ((lateAvg - earlyAvg) / Math.max(0.2, earlyAvg)) * 100;
+      if (diffPct >= 18) tempoNote = `Pace slowed late (+${Math.round(diffPct)}% slower reps)`;
+      else if (diffPct <= -18) tempoNote = `Pace sped up late (${Math.round(Math.abs(diffPct))}% faster reps)`;
+      else tempoNote = "Consistent pace across the set";
+    }
+
+    let fatigueDriftNote: string | null = null;
+    const depths = this.reps.map((r) => r.depthMetric).filter((v): v is number => typeof v === "number");
+    if (depths.length >= 4) {
+      const mid = Math.floor(depths.length / 2);
+      const firstHalf = depths.slice(0, mid).reduce((a, b) => a + b, 0) / mid;
+      const secondHalf = depths.slice(mid).reduce((a, b) => a + b, 0) / (depths.length - mid);
+      const delta = Math.round(secondHalf - firstHalf);
+
+      if (this.station === "wall-balls") {
+        if (delta >= 8) {
+          fatigueDriftNote = `Fatigue drift: late reps got shallower (+${delta}° knee angle).`;
+        } else {
+          fatigueDriftNote = `Solid fatigue control: squat depth held steady (${depths.length} reps).`;
+        }
+      } else if (this.station === "sandbag-lunges") {
+        if (delta >= 7) {
+          fatigueDriftNote = `Fatigue drift: torso leaned more on late steps (+${delta}°).`;
+        } else {
+          fatigueDriftNote = `Solid posture: upright torso held across all ${depths.length} steps.`;
+        }
+      } else if (this.station === "burpee-broad-jumps") {
+        if (delta >= 8) {
+          fatigueDriftNote = `Fatigue drift: floor drop shortened late (+${delta}% higher).`;
+        } else {
+          fatigueDriftNote = `Steady standard: full drop held across all ${depths.length} reps.`;
+        }
+      }
+    }
+
     return {
       id: `fl-${Date.now()}`,
       station: this.station,
@@ -877,6 +940,9 @@ export class HyroxSessionAnalyzer {
       topIssues,
       efficiencyTips: station.timeSavingTips,
       trackedFrames: this.trackedFrames,
+      avgTempoSec,
+      tempoNote,
+      fatigueDriftNote,
     };
   }
 }

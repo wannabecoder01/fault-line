@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -28,8 +29,10 @@ import {
   type CoachThresholds,
 } from "@/lib/coach-thresholds";
 import { AuthModal, type ClientUser } from "./AuthModal";
+import { FaultLineSplash } from "./FaultLineSplash";
 import { LeaderboardView } from "./LeaderboardView";
 import { ProgressView } from "./ProgressView";
+import { ShareSetCard } from "./ShareSetCard";
 import {
   HYROX_GENERAL_TRAPS,
   HYROX_STATIONS,
@@ -48,7 +51,7 @@ import {
 } from "@/lib/pose-analyzers";
 import {
   getDeviceId,
-  getDeviceType,
+  getDeviceLabel,
   reportClientError,
   trackEvent,
   trackInitialVitals,
@@ -67,8 +70,10 @@ type FlowStep = "check" | "review" | "progress" | "leaderboard";
 
 const STORAGE_SESSIONS_KEY = "faultline_sessions_v1";
 const STORAGE_CHECKLIST_KEY = "faultline_checklist_v1";
-const POSE_MODEL_URL =
+const POSE_MODEL_LITE_URL =
   "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
+const POSE_MODEL_FULL_URL =
+  "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task";
 
 function formatSeconds(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -124,6 +129,7 @@ export function FaultLineApp() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const landmarkerRef = useRef<PoseLandmarkerType | null>(null);
+  const landmarkerTierRef = useRef<"lite" | "full" | null>(null);
   const rafRef = useRef<number | null>(null);
   const lastVideoTimeRef = useRef<number>(-1);
   const lastDetectTsRef = useRef<number>(0);
@@ -238,49 +244,82 @@ export function FaultLineApp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const ensureLandmarker = useCallback(async (): Promise<PoseLandmarkerType> => {
-    if (landmarkerRef.current) return landmarkerRef.current;
-    setModelStatus("loading");
-    setErrorMsg(null);
-    try {
-      const vision = await import("@mediapipe/tasks-vision");
-      const fileset = await vision.FilesetResolver.forVisionTasks("/mediapipe/wasm");
-
-      let lm: PoseLandmarkerType;
-      try {
-        lm = (await vision.PoseLandmarker.createFromOptions(fileset, {
-          baseOptions: { modelAssetPath: POSE_MODEL_URL, delegate: "GPU" },
-          runningMode: "VIDEO",
-          numPoses: 2,
-          minPoseDetectionConfidence: 0.4,
-          minPosePresenceConfidence: 0.4,
-          minTrackingConfidence: 0.4,
-        })) as unknown as PoseLandmarkerType;
-      } catch {
-        lm = (await vision.PoseLandmarker.createFromOptions(fileset, {
-          baseOptions: { modelAssetPath: POSE_MODEL_URL, delegate: "CPU" },
-          runningMode: "VIDEO",
-          numPoses: 2,
-          minPoseDetectionConfidence: 0.4,
-          minPosePresenceConfidence: 0.4,
-          minTrackingConfidence: 0.4,
-        })) as unknown as PoseLandmarkerType;
+  const ensureLandmarker = useCallback(
+    async (tier: "lite" | "full" = "lite"): Promise<PoseLandmarkerType> => {
+      if (
+        landmarkerRef.current &&
+        (landmarkerTierRef.current === tier ||
+          (tier === "lite" && landmarkerTierRef.current === "full"))
+      ) {
+        return landmarkerRef.current;
       }
 
-      landmarkerRef.current = lm;
-      setModelStatus("ready");
-      return lm;
-    } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : "Could not initialize movement tracker on this device.";
-      setModelStatus("error");
-      setErrorMsg(msg);
-      reportClientError("POSE_MODEL_LOAD_ERROR", msg, { stationId });
-      throw err;
-    }
-  }, [stationId]);
+      if (landmarkerRef.current) {
+        try {
+          landmarkerRef.current.close();
+        } catch {}
+        landmarkerRef.current = null;
+        landmarkerTierRef.current = null;
+      }
+
+      setModelStatus("loading");
+      setErrorMsg(null);
+      try {
+        const vision = await import("@mediapipe/tasks-vision");
+        const fileset = await vision.FilesetResolver.forVisionTasks("/mediapipe/wasm");
+
+        const tryLoad = async (modelUrl: string) => {
+          try {
+            return (await vision.PoseLandmarker.createFromOptions(fileset, {
+              baseOptions: { modelAssetPath: modelUrl, delegate: "GPU" },
+              runningMode: "VIDEO",
+              numPoses: 2,
+              minPoseDetectionConfidence: 0.4,
+              minPosePresenceConfidence: 0.4,
+              minTrackingConfidence: 0.4,
+            })) as unknown as PoseLandmarkerType;
+          } catch {
+            return (await vision.PoseLandmarker.createFromOptions(fileset, {
+              baseOptions: { modelAssetPath: modelUrl, delegate: "CPU" },
+              runningMode: "VIDEO",
+              numPoses: 2,
+              minPoseDetectionConfidence: 0.4,
+              minPosePresenceConfidence: 0.4,
+              minTrackingConfidence: 0.4,
+            })) as unknown as PoseLandmarkerType;
+          }
+        };
+
+        let lm: PoseLandmarkerType;
+        let loadedTier: "lite" | "full" = tier;
+        if (tier === "full") {
+          try {
+            lm = await tryLoad(POSE_MODEL_FULL_URL);
+          } catch {
+            lm = await tryLoad(POSE_MODEL_LITE_URL);
+            loadedTier = "lite";
+          }
+        } else {
+          lm = await tryLoad(POSE_MODEL_LITE_URL);
+        }
+
+        landmarkerRef.current = lm;
+        landmarkerTierRef.current = loadedTier;
+        setModelStatus("ready");
+        return lm;
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : "Could not initialize movement tracker on this device.";
+        setModelStatus("error");
+        setErrorMsg(msg);
+        reportClientError("POSE_MODEL_LOAD_ERROR", msg, { stationId, tier });
+        throw err;
+      }
+    },
+    [stationId],
+  );
 
   const drawSkeleton = useCallback(
     (landmarks: NormalizedLandmark[] | null, isFault: boolean) => {
@@ -384,7 +423,7 @@ export function FaultLineApp() {
         estimatedPenaltySec: built.estimatedPenaltySec,
         efficiencyTips: built.efficiencyTips,
         topIssues: built.topIssues,
-        deviceType: getDeviceType(),
+        deviceType: getDeviceLabel(),
         deviceId: getDeviceId(),
         repPaceRpm,
         trackedFrames: built.trackedFrames ?? null,
@@ -494,7 +533,7 @@ export function FaultLineApp() {
     trackEvent("camera_start_click", { stationId });
 
     try {
-      await ensureLandmarker();
+      await ensureLandmarker("lite");
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
           facingMode: "environment",
@@ -552,7 +591,7 @@ export function FaultLineApp() {
     setMode("video");
 
     try {
-      await ensureLandmarker();
+      await ensureLandmarker("full");
       analyzerRef.current.setThresholds(thresholdsRef.current);
       analyzerRef.current.reset(stationId);
       sessionStartMsRef.current = Date.now();
@@ -563,7 +602,7 @@ export function FaultLineApp() {
     if (!videoRef.current || mode !== "video") return;
     trackEvent("run_analysis_click", { stationId });
     try {
-      await ensureLandmarker();
+      await ensureLandmarker("full");
       if (videoRef.current.ended) {
         videoRef.current.currentTime = 0;
         analyzerRef.current.reset(stationId);
@@ -648,6 +687,7 @@ export function FaultLineApp() {
 
   return (
     <div className="min-h-screen bg-[#f7f7f4] text-[#141413]">
+      <FaultLineSplash />
       {/* Minimal Header */}
       <header className="sticky top-0 z-30 border-b border-[#e6e4de] bg-[#f7f7f4]/90 backdrop-blur-md">
         <div className="mx-auto flex h-15 max-w-5xl items-center justify-between px-4 sm:px-6">
@@ -829,7 +869,7 @@ export function FaultLineApp() {
                       <span className="font-mono text-[10px] font-medium uppercase tracking-[0.1em] text-[#686762]">
                         0{activeStation.order} · {activeStation.distanceOrReps}
                       </span>
-                      <span className="rounded-sm border border-[#e6e4de] bg-[#f7f7f4] px-2 py-0.5 font-mono text-[10px] font-medium text-[#3d3c38]">
+                      <span className="rounded-sm border border-[#D20A2E]/20 bg-[#D20A2E]/[0.06] px-2 py-0.5 font-mono text-[10px] font-medium text-[#a80824]">
                         {activeStation.penaltySummary}
                       </span>
                     </div>
@@ -931,7 +971,7 @@ export function FaultLineApp() {
                         <button
                           type="button"
                           onClick={handleStop}
-                          className="inline-flex items-center gap-1.5 rounded-md bg-[#141413] px-4 py-2 text-xs font-medium text-white transition hover:bg-[#2a2a28]"
+                          className="inline-flex items-center gap-1.5 rounded-md bg-[#D20A2E] px-4 py-2 text-xs font-medium text-white transition hover:bg-[#a80824]"
                         >
                           <Square className="h-3 w-3 fill-current" />
                           Stop & Review
@@ -968,7 +1008,11 @@ export function FaultLineApp() {
                             <p className="font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-[#686762]">
                               Penalty Risk
                             </p>
-                            <p className="mt-1 font-mono text-2xl font-semibold text-[#141413] tabular-nums">
+                            <p
+                              className={`mt-1 font-mono text-2xl font-semibold tabular-nums ${
+                                liveMetrics.riskReps > 0 ? "text-[#D20A2E]" : "text-[#141413]"
+                              }`}
+                            >
                               {liveMetrics.riskReps}
                             </p>
                           </div>
@@ -1004,7 +1048,7 @@ export function FaultLineApp() {
                     <div
                       className={`rounded-lg border px-4 py-2.5 text-xs leading-relaxed ${
                         liveMetrics.isCurrentFault
-                          ? "border-[#141413] bg-[#141413] text-white"
+                          ? "border-[#D20A2E] bg-[#D20A2E] text-white"
                           : "border-[#e6e4de] bg-[#fafaf8] text-[#454440]"
                       }`}
                     >
@@ -1068,7 +1112,7 @@ export function FaultLineApp() {
                               {item.label}
                             </p>
                             <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                              <span className="rounded-sm bg-[#f1f0ec] px-2 py-0.5 font-mono text-[10px] font-medium text-[#52514c]">
+                              <span className="rounded-sm bg-[#D20A2E]/[0.07] px-2 py-0.5 font-mono text-[10px] font-medium text-[#a80824]">
                                 {item.penaltyRisk}
                               </span>
                               {item.autoChecked && (
@@ -1107,25 +1151,56 @@ export function FaultLineApp() {
 
             {summary ? (
               <section className="space-y-5 rounded-xl border border-[#e6e4de] bg-white p-5 sm:p-6">
-                <div>
-                  <p className="font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-[#686762]">
-                    Session Analysis
-                  </p>
-                  <h2 className="mt-1 text-2xl font-semibold tracking-tight text-[#141413]">
-                    {isPenaltyMode
-                      ? summary.totalReps === 0
-                        ? "No reps detected"
-                        : `${summary.totalReps} reps · ${summary.cleanReps} clean · ${summary.riskReps} flagged`
-                      : (summary.trackedFrames ?? 0) < 5
-                        ? "Could not track movement clearly"
-                        : `${activeStation.name} · ${summary.durationSec}s`}
-                  </h2>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <p className="font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-[#686762]">
+                      Session Analysis
+                    </p>
+                    <h2 className="mt-1 text-2xl font-semibold tracking-tight text-[#141413]">
+                      {isPenaltyMode
+                        ? summary.totalReps === 0
+                          ? "No reps detected"
+                          : `${summary.totalReps} reps · ${summary.cleanReps} clean · ${summary.riskReps} flagged`
+                        : (summary.trackedFrames ?? 0) < 5
+                          ? "Could not track movement clearly"
+                          : `${activeStation.name} · ${summary.durationSec}s`}
+                    </h2>
+                  </div>
+                  {((isPenaltyMode && summary.totalReps > 0) ||
+                    (!isPenaltyMode && (summary.trackedFrames ?? 0) >= 5)) && (
+                    <ShareSetCard
+                      summary={summary}
+                      username={user?.displayName ?? null}
+                    />
+                  )}
                 </div>
 
+                {(summary.avgTempoSec || summary.fatigueDriftNote) && (
+                  <div className="flex flex-wrap gap-2 text-xs">
+                    {summary.avgTempoSec && (
+                      <span className="rounded-md border border-[#e6e4de] bg-[#fafaf8] px-3 py-1.5 font-mono text-[11px] text-[#141413]">
+                        Tempo: {summary.avgTempoSec.toFixed(1)}s/rep
+                        {summary.tempoNote ? ` · ${summary.tempoNote}` : ""}
+                      </span>
+                    )}
+                    {summary.fatigueDriftNote && (
+                      <span
+                        className={`rounded-md border px-3 py-1.5 font-mono text-[11px] ${
+                          summary.fatigueDriftNote.startsWith("Fatigue drift")
+                            ? "border-[#D20A2E]/25 bg-[#D20A2E]/[0.05] text-[#a80824]"
+                            : "border-[#e6e4de] bg-[#fafaf8] text-[#52514c]"
+                        }`}
+                      >
+                        {summary.fatigueDriftNote}
+                      </span>
+                    )}
+                  </div>
+                )}
+
                 {isPenaltyMode && summary.totalReps === 0 ? (
-                  <div className="space-y-3 rounded-lg border border-[#141413] bg-[#f7f7f4] p-4 text-xs text-[#141413]">
+                  <div className="space-y-3 rounded-lg border border-[#D20A2E]/35 bg-[#D20A2E]/[0.05] p-4 text-xs text-[#141413]">
                     <div className="flex items-start gap-2.5">
-                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#141413]" />
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#D20A2E]" />
                       <div>
                         <p className="font-semibold">
                           Could not count any full {activeStation.shortName} reps in this clip.
@@ -1150,9 +1225,9 @@ export function FaultLineApp() {
                     </button>
                   </div>
                 ) : !isPenaltyMode && (summary.trackedFrames ?? 0) < 5 ? (
-                  <div className="space-y-3 rounded-lg border border-[#141413] bg-[#f7f7f4] p-4 text-xs text-[#141413]">
+                  <div className="space-y-3 rounded-lg border border-[#D20A2E]/35 bg-[#D20A2E]/[0.05] p-4 text-xs text-[#141413]">
                     <div className="flex items-start gap-2.5">
-                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#141413]" />
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#D20A2E]" />
                       <div>
                         <p className="font-semibold">
                           Not enough clear body tracking to judge this {activeStation.shortName} set.
@@ -1186,9 +1261,9 @@ export function FaultLineApp() {
                       return (
                         <div
                           key={issue.faultCode}
-                          className="flex items-start gap-2.5 rounded-lg border border-[#d6d3cb] bg-[#f7f7f4] px-4 py-3 text-xs text-[#141413]"
+                          className="flex items-start gap-2.5 rounded-lg border border-[#D20A2E]/25 bg-[#D20A2E]/[0.04] px-4 py-3 text-xs text-[#141413]"
                         >
-                          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#141413]" />
+                          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#D20A2E]" />
                           <div>
                             <span className="font-semibold">
                               {FAULT_LABELS[issue.faultCode] ??
@@ -1240,7 +1315,7 @@ export function FaultLineApp() {
                             className={`rounded-sm px-2 py-0.5 font-mono text-[10px] font-medium ${
                               rep.outcome === "clean"
                                 ? "bg-[#f1f0ec] text-[#454440]"
-                                : "bg-[#141413] text-white"
+                                : "bg-[#D20A2E] text-white"
                             }`}
                           >
                             {rep.penaltyLabel}
@@ -1296,8 +1371,8 @@ export function FaultLineApp() {
                             onClick={() => setFbRating("bad")}
                             className={`inline-flex h-8 items-center gap-1.5 rounded-md border px-3.5 text-xs font-medium transition ${
                               fbRating === "bad"
-                                ? "border-[#141413] bg-[#141413] text-white"
-                                : "border-[#d6d3cb] bg-white hover:border-[#141413]"
+                                ? "border-[#D20A2E] bg-[#D20A2E] text-white"
+                                : "border-[#d6d3cb] bg-white hover:border-[#D20A2E] hover:text-[#D20A2E]"
                             }`}
                           >
                             <ThumbsDown className="h-3.5 w-3.5" />
@@ -1439,10 +1514,10 @@ export function FaultLineApp() {
                           className={`rounded-sm px-2 py-0.5 font-mono text-[10px] font-medium ${
                             HYROX_STATION_MAP[s.station]?.analysisMode === "penalty_check" &&
                             s.totalReps === 0
-                              ? "bg-[#141413] text-white"
+                              ? "bg-[#D20A2E]/10 text-[#a80824]"
                               : s.riskReps === 0
                                 ? "bg-[#f1f0ec] text-[#454440]"
-                                : "bg-[#141413] text-white"
+                                : "bg-[#D20A2E] text-white"
                           }`}
                         >
                           {HYROX_STATION_MAP[s.station]?.analysisMode === "penalty_check" &&
@@ -1478,7 +1553,7 @@ export function FaultLineApp() {
                       <span className="text-xs font-semibold text-[#141413]">
                         {trap.title}
                       </span>
-                      <span className="shrink-0 rounded-sm border border-[#e6e4de] bg-white px-2 py-0.5 font-mono text-[10px] font-medium text-[#141413]">
+                      <span className="shrink-0 rounded-sm border border-[#D20A2E]/25 bg-[#D20A2E]/[0.06] px-2 py-0.5 font-mono text-[10px] font-medium text-[#a80824]">
                         {trap.penalty}
                       </span>
                     </div>
@@ -1493,7 +1568,13 @@ export function FaultLineApp() {
         )}
 
         <footer className="mt-12 border-t border-[#e6e4de] pt-5 text-center text-[11px] text-[#8d8c86]">
-          Fault Line is an independent HYROX training companion, not affiliated with or an official judge for HYROX.
+          <span>
+            Fault Line is an independent HYROX training companion, not affiliated with or an official judge for HYROX.
+          </span>
+          <span className="mx-2">·</span>
+          <Link href="/privacy" className="underline underline-offset-2 hover:text-[#141413]">
+            Privacy &amp; Delete Account
+          </Link>
         </footer>
       </main>
 

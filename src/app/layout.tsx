@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Plus_Jakarta_Sans, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 
@@ -18,6 +18,17 @@ export const metadata: Metadata = {
   title: "Fault Line — HYROX Race Prep",
   description:
     "Train every HYROX station against official standards. Catch penalty risks and shave race-day time.",
+  appleWebApp: {
+    capable: true,
+    title: "Fault Line",
+    statusBarStyle: "default",
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#141413",
+  width: "device-width",
+  initialScale: 1,
 };
 
 export default function RootLayout({
