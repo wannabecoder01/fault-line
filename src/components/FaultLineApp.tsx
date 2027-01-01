@@ -132,6 +132,7 @@ export function FaultLineApp() {
   const rafRef = useRef<number | null>(null);
   const lastVideoTimeRef = useRef<number>(-1);
   const lastDetectTsRef = useRef<number>(0);
+  const lastMetricsKeyRef = useRef<string>("");
   const sessionStartMsRef = useRef<number>(0);
   const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
   const analyzerRef = useRef<HyroxSessionAnalyzer>(
@@ -433,11 +434,13 @@ export function FaultLineApp() {
         if (!video || !lm) return;
 
         const nowMs = performance.now();
-        // Pace inference gently (~30 FPS max) so iPhone video playback doesn't starve the compositor.
+        // Pace video inference at ~15 FPS (66ms) on clips (~20 FPS live) so iPhone video playback
+        // stays silky-smooth with zero compositor jitter while preserving full rep accuracy.
+        const minIntervalMs = inputMode === "video" ? 66 : 50;
         if (
           video.readyState >= 2 &&
           video.currentTime !== lastVideoTimeRef.current &&
-          nowMs - lastRunMs >= 28
+          nowMs - lastRunMs >= minIntervalMs
         ) {
           lastRunMs = nowMs;
           lastVideoTimeRef.current = video.currentTime;
@@ -453,7 +456,11 @@ export function FaultLineApp() {
                   : (Date.now() - sessionStartMsRef.current) / 1000;
               const metrics = analyzerRef.current.processFrame(primary, sec);
               drawSkeleton(primary, metrics.isCurrentFault);
-              setLiveMetrics(metrics);
+              const metricsKey = `${metrics.intervalState}|${metrics.phaseLabel}|${metrics.cleanReps}|${metrics.riskReps}|${metrics.primaryMetricValue}|${metrics.secondaryMetricValue}|${metrics.isCurrentFault ? 1 : 0}|${metrics.liveCue}`;
+              if (metricsKey !== lastMetricsKeyRef.current) {
+                lastMetricsKeyRef.current = metricsKey;
+                setLiveMetrics(metrics);
+              }
             } else {
               drawSkeleton(null, false);
             }
@@ -600,8 +607,21 @@ export function FaultLineApp() {
       await ensureLandmarker();
       if (video.ended || savedForRunRef.current) {
         video.currentTime = 0;
+        // Wait briefly for Safari/iOS async seek so frame 1 isn't the stale clip end.
+        await new Promise<void>((resolve) => {
+          const timer = window.setTimeout(resolve, 400);
+          video.addEventListener(
+            "seeked",
+            () => {
+              window.clearTimeout(timer);
+              resolve();
+            },
+            { once: true },
+          );
+        });
         analyzerRef.current.reset(stationId);
         savedForRunRef.current = false;
+        lastMetricsKeyRef.current = "";
         setSummary(null);
       }
       setIsTracking(true);
@@ -942,11 +962,11 @@ export function FaultLineApp() {
                         className="pointer-events-none absolute inset-0 h-full w-full object-contain"
                       />
                       <div className="pointer-events-none absolute left-3 top-3 flex flex-wrap items-center gap-2">
-                        <span className="rounded-sm bg-black/70 px-2.5 py-1 font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-white backdrop-blur-xs">
+                        <span className="rounded-sm bg-black/75 px-2.5 py-1 font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-white">
                           {liveMetrics.intervalState} · {liveMetrics.phaseLabel}
                         </span>
                         {wakeLockActive && (
-                          <span className="rounded-sm bg-black/60 px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.06em] text-white/90 backdrop-blur-xs">
+                          <span className="rounded-sm bg-black/65 px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.06em] text-white/90">
                             Screen awake
                           </span>
                         )}

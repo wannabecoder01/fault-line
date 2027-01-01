@@ -247,6 +247,7 @@ export class HyroxSessionAnalyzer {
 
   private smoothed: NormalizedLandmark[] | null = null;
   private prevHipY: number | null = null;
+  private lastFrameTimeSec: number | null = null;
   private intervalState: IntervalState = "IDLE";
   private lastMotionTime = 0;
 
@@ -254,6 +255,10 @@ export class HyroxSessionAnalyzer {
   private inRepBottom = false;
   private repStartTime = 0;
   private standingHipYBaseline: number | null = null;
+  private lastHipY = 0;
+  private lastHipDropRatio = 0;
+  private lastKneeAngle: number | null = null;
+  private lastTimestampSec = 0;
   private maxHipDropRatioInRep = 0;
   private minHipKneeDeltaInRep = -1;
   private minBottomKneeAngle = 180;
@@ -297,11 +302,16 @@ export class HyroxSessionAnalyzer {
     this.reps = [];
     this.smoothed = null;
     this.prevHipY = null;
+    this.lastFrameTimeSec = null;
     this.intervalState = "IDLE";
     this.lastMotionTime = 0;
     this.inRepBottom = false;
     this.repStartTime = 0;
     this.standingHipYBaseline = null;
+    this.lastHipY = 0;
+    this.lastHipDropRatio = 0;
+    this.lastKneeAngle = null;
+    this.lastTimestampSec = 0;
     this.standingTorsoBaseline = null;
     this.leanSamples = [];
     this.hipXMin = 1;
@@ -346,7 +356,23 @@ export class HyroxSessionAnalyzer {
   }
 
   processFrame(rawPose: NormalizedLandmark[], timestampSec: number): LiveFrameMetrics {
-    this.smoothed = smoothLandmarks(this.smoothed, rawPose, this.thresholds.emaAlpha);
+    // Frame-rate-independent EMA smoothing so 15 FPS video pacing (or laggy phone dips)
+    // keeps the exact same real-time responsiveness as 30 FPS instead of lagging rep peaks.
+    let dt =
+      this.lastFrameTimeSec !== null ? timestampSec - this.lastFrameTimeSec : 1 / 30;
+    if (dt < -0.05) {
+      // Video seeked backward — reset temporal motion trackers.
+      this.prevHipY = null;
+      dt = 1 / 30;
+    } else if (dt <= 0 || dt > 0.5) {
+      dt = 1 / 30;
+    }
+    this.lastFrameTimeSec = timestampSec;
+    const baseAlpha = this.thresholds.emaAlpha;
+    const effectiveAlpha =
+      1 - Math.pow(1 - baseAlpha, Math.min(3.5, Math.max(0.5, dt * 30)));
+
+    this.smoothed = smoothLandmarks(this.smoothed, rawPose, effectiveAlpha);
     const pose = this.smoothed;
     const side = pickBestSide(pose);
 
@@ -426,25 +452,48 @@ export class HyroxSessionAnalyzer {
       sLabel = "No-reps";
       sVal = `${this.reps.filter((r) => r.outcome === "risk").length}`;
 
-      // Track the athlete's own standing hip height (smaller y = higher in frame)
-      // so squat depth stays fair even when the camera is tilted or slightly high/low.
-      if (currentKneeAngle === null || currentKneeAngle >= cfg.minStandKneeAngleDeg) {
-        if (this.standingHipYBaseline === null || midHip.y < this.standingHipYBaseline) {
+      this.lastHipY = midHip.y;
+      this.lastKneeAngle = currentKneeAngle;
+      this.lastTimestampSec = timestampSec;
+
+      // Track the athlete's upright standing hip height smoothly across the clip.
+      // Ignore frames where wrists are overhead (mid-throw jump) so jump peaks never
+      // pull the baseline up and distort squat depth or exit thresholds.
+      const likelyThrowingOrJumping =
+        wristOverheadMargin !== null && wristOverheadMargin > 0.05;
+      if (this.standingHipYBaseline === null) {
+        if (currentKneeAngle === null || currentKneeAngle >= 134) {
           this.standingHipYBaseline = midHip.y;
         }
+      } else if (
+        midHip.y < this.standingHipYBaseline &&
+        !likelyThrowingOrJumping &&
+        (currentKneeAngle === null || currentKneeAngle >= 140)
+      ) {
+        this.standingHipYBaseline = this.standingHipYBaseline * 0.75 + midHip.y * 0.25;
       }
       const hipDropRatio =
         this.standingHipYBaseline !== null
           ? Math.max(0, (midHip.y - this.standingHipYBaseline) / torsoLen)
           : 0;
+      this.lastHipDropRatio = hipDropRatio;
+
+      const roseFromBottom =
+        this.inRepBottom &&
+        ((currentKneeAngle !== null &&
+          this.minBottomKneeAngle <= 122 &&
+          currentKneeAngle - this.minBottomKneeAngle >= 28 &&
+          hipDropRatio <= 0.22) ||
+          (this.maxHipDropRatioInRep >= 0.22 &&
+            hipDropRatio <= this.maxHipDropRatioInRep * 0.45));
 
       const isStandingClear =
-        (currentKneeAngle !== null && currentKneeAngle >= cfg.minStandKneeAngleDeg - 4) ||
+        (currentKneeAngle !== null && currentKneeAngle >= cfg.minStandKneeAngleDeg - 6) ||
         (this.standingHipYBaseline !== null &&
           hipDropRatio <= 0.14 &&
-          (currentKneeAngle === null || currentKneeAngle >= 130));
+          (currentKneeAngle === null || currentKneeAngle >= 136)) ||
+        roseFromBottom;
 
-      // Avoid keeping isDescending stuck true from tilted hipKneeDelta when athlete clearly stood up.
       const isDescending =
         !isStandingClear &&
         ((currentKneeAngle !== null && currentKneeAngle < 138) ||
@@ -479,51 +528,7 @@ export class HyroxSessionAnalyzer {
         liveFault = !liveDepthOk && this.maxTorsoLeanInRep > cfg.maxTorsoLeanDeg;
       } else if (this.inRepBottom && isStandingClear) {
         if (timestampSec - this.repStartTime >= cfg.minRepDurationSec) {
-          // Structure-first depth check: accept the rep if ANY solid depth signal passed
-          // (relative hip drop, hip-vs-knee plane, OR knee bend angle).
-          // Only flag as No-Rep Risk when overall movement structure clearly fell short.
-          const hitDepth =
-            this.minHipKneeDeltaInRep >= cfg.squatDepthMargin ||
-            this.minBottomKneeAngle <= cfg.maxBottomKneeAngleDeg ||
-            this.maxHipDropRatioInRep >= cfg.minHipDropTorsoRatio;
-          const hitOverhead = this.maxOverheadWristMargin >= cfg.minOverheadWristMargin;
-          const chestDropped = this.maxTorsoLeanInRep > cfg.maxTorsoLeanDeg;
-          const isVeryShallow =
-            this.minBottomKneeAngle > cfg.maxBottomKneeAngleDeg + 14 &&
-            this.maxHipDropRatioInRep < cfg.minHipDropTorsoRatio * 0.72;
-
-          let faultCode: string | null = null;
-          let message = "Solid rep flow. Good squat rhythm and control.";
-
-          if (!hitDepth && isVeryShallow) {
-            faultCode = "shallow_squat";
-            message = "That squat stopped well short — bend a bit lower with smooth control.";
-          } else if (chestDropped) {
-            faultCode = "chest_drop_squat";
-            message = "Your chest dropped forward quite a bit — stay taller as you stand up.";
-          } else if (!hitOverhead && this.maxOverheadWristMargin > -0.5) {
-            faultCode = "low_throw";
-            message = "Finish taller and follow through higher with your arms on the throw.";
-          } else if (!hitDepth) {
-            // Borderline depth from a tricky angle: count the rep, give gentle coaching only.
-            message = "Good flow — try sitting just a touch deeper to stay safely clear on race day.";
-          }
-
-          const outcome: RepOutcome = faultCode ? "risk" : "clean";
-          this.reps.push({
-            repNumber: this.reps.length + 1,
-            timestampSec,
-            outcome,
-            penaltyLabel: outcome === "clean" ? "Clean" : "Form Check",
-            faultCode,
-            message,
-            keyMetricLabel: `Knee ${Math.round(this.minBottomKneeAngle)}°`,
-            repDurationSec: Number((timestampSec - this.repStartTime).toFixed(2)),
-            depthMetric: Math.round(this.minBottomKneeAngle),
-          });
-          this.lastCue = message;
-          liveFault = outcome === "risk";
-          phaseLabel = outcome === "clean" ? "Clean rep" : "Check form";
+          this.commitWallBallRep(timestampSec, cfg);
         }
         this.inRepBottom = false;
         this.resetRepTrackers();
@@ -824,6 +829,58 @@ export class HyroxSessionAnalyzer {
     );
   }
 
+  private commitWallBallRep(
+    timestampSec: number,
+    cfg: CoachThresholds["wallBalls"],
+  ): RepOutcome {
+    const hitDepth =
+      this.minHipKneeDeltaInRep >= cfg.squatDepthMargin ||
+      this.minBottomKneeAngle <= cfg.maxBottomKneeAngleDeg ||
+      this.maxHipDropRatioInRep >= cfg.minHipDropTorsoRatio;
+    const hitOverhead = this.maxOverheadWristMargin >= cfg.minOverheadWristMargin;
+    const chestDropped = this.maxTorsoLeanInRep > cfg.maxTorsoLeanDeg;
+    const isVeryShallow =
+      this.minBottomKneeAngle > cfg.maxBottomKneeAngleDeg + 14 &&
+      this.maxHipDropRatioInRep < cfg.minHipDropTorsoRatio * 0.72;
+
+    let faultCode: string | null = null;
+    let message = "Solid rep flow. Good squat rhythm and control.";
+
+    if (!hitDepth && isVeryShallow) {
+      faultCode = "shallow_squat";
+      message = "That squat stopped well short — bend a bit lower with smooth control.";
+    } else if (chestDropped) {
+      faultCode = "chest_drop_squat";
+      message = "Your chest dropped forward quite a bit — stay taller as you stand up.";
+    } else if (
+      this.reps.length > 0 &&
+      !hitOverhead &&
+      this.maxOverheadWristMargin > -0.5
+    ) {
+      // Only check throw height after rep 1 since rep 1 commits before the first throw happens.
+      faultCode = "low_throw";
+      message = "Finish taller and follow through higher with your arms on the throw.";
+    } else if (!hitDepth) {
+      message = "Good flow — try sitting just a touch deeper to stay safely clear on race day.";
+    }
+
+    const outcome: RepOutcome = faultCode ? "risk" : "clean";
+    this.reps.push({
+      repNumber: this.reps.length + 1,
+      timestampSec,
+      outcome,
+      penaltyLabel: outcome === "clean" ? "Clean" : "Form Check",
+      faultCode,
+      message,
+      keyMetricLabel: `Knee ${Math.round(this.minBottomKneeAngle)}°`,
+      repDurationSec: Number((timestampSec - this.repStartTime).toFixed(2)),
+      depthMetric: Math.round(this.minBottomKneeAngle),
+    });
+    this.lastCue = message;
+    this.lastPhase = outcome === "clean" ? "Clean rep" : "Check form";
+    return outcome;
+  }
+
   private getEstimatedPenaltySec(): number {
     if (this.station === "wall-balls") return 0;
     const riskCount = this.reps.filter((r) => r.outcome === "risk").length;
@@ -859,6 +916,26 @@ export class HyroxSessionAnalyzer {
 
   buildSummary(source: "camera" | "video", durationSec: number): HyroxSessionSummary {
     const station = HYROX_STATION_MAP[this.station];
+
+    // If a video ends right as the athlete finishes standing up on the final rep,
+    // count that completed rep instead of discarding it.
+    if (this.station === "wall-balls" && this.inRepBottom) {
+      const cfg = this.thresholds.wallBalls;
+      const elapsed = this.lastTimestampSec - this.repStartTime;
+      const clearlySquatted =
+        this.maxHipDropRatioInRep >= 0.22 || this.minBottomKneeAngle <= 118;
+      const startedRising =
+        (this.lastKneeAngle !== null &&
+          this.lastKneeAngle >= this.minBottomKneeAngle + 15) ||
+        (this.maxHipDropRatioInRep >= 0.22 &&
+          this.lastHipDropRatio <= this.maxHipDropRatioInRep * 0.72);
+      if (elapsed >= cfg.minRepDurationSec && clearlySquatted && startedRising) {
+        this.commitWallBallRep(this.lastTimestampSec, cfg);
+      }
+      this.inRepBottom = false;
+      this.resetRepTrackers();
+    }
+
     const faultMap = new Map<string, { count: number; fix: string }>();
 
     if (station.analysisMode === "penalty_check") {
