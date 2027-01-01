@@ -130,6 +130,8 @@ export function FaultLineApp() {
   const streamRef = useRef<MediaStream | null>(null);
   const landmarkerRef = useRef<PoseLandmarkerType | null>(null);
   const landmarkerTierRef = useRef<"lite" | "full" | null>(null);
+  const landmarkerLoadingRef = useRef<Promise<PoseLandmarkerType> | null>(null);
+  const savedForRunRef = useRef<boolean>(false);
   const rafRef = useRef<number | null>(null);
   const lastVideoTimeRef = useRef<number>(-1);
   const lastDetectTsRef = useRef<number>(0);
@@ -245,7 +247,13 @@ export function FaultLineApp() {
   }, []);
 
   const ensureLandmarker = useCallback(
-    async (tier: "lite" | "full" = "lite"): Promise<PoseLandmarkerType> => {
+    async (requestedTier: "lite" | "full" = "lite"): Promise<PoseLandmarkerType> => {
+      // iPhone/iPad/Android PWAs hang or OOM on pose_landmarker_full GPU delegate — always use lite on mobile.
+      const isMobile =
+        typeof navigator !== "undefined" &&
+        /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+      const tier: "lite" | "full" = isMobile ? "lite" : requestedTier;
+
       if (
         landmarkerRef.current &&
         (landmarkerTierRef.current === tier ||
@@ -254,69 +262,107 @@ export function FaultLineApp() {
         return landmarkerRef.current;
       }
 
-      if (landmarkerRef.current) {
-        try {
-          landmarkerRef.current.close();
-        } catch {}
-        landmarkerRef.current = null;
-        landmarkerTierRef.current = null;
+      // Dedupe concurrent taps so we never spawn competing WASM instances.
+      if (landmarkerLoadingRef.current) {
+        return landmarkerLoadingRef.current;
       }
 
-      setModelStatus("loading");
-      setErrorMsg(null);
-      try {
-        const vision = await import("@mediapipe/tasks-vision");
-        const fileset = await vision.FilesetResolver.forVisionTasks("/mediapipe/wasm");
+      const withTimeout = <T,>(promise: Promise<T>, ms: number, label: string): Promise<T> =>
+        new Promise<T>((resolve, reject) => {
+          const id = window.setTimeout(
+            () => reject(new Error(`${label} timed out after ${Math.round(ms / 1000)}s`)),
+            ms,
+          );
+          promise.then(
+            (v) => {
+              window.clearTimeout(id);
+              resolve(v);
+            },
+            (e) => {
+              window.clearTimeout(id);
+              reject(e);
+            },
+          );
+        });
 
-        const tryLoad = async (modelUrl: string) => {
+      const loader = (async () => {
+        if (landmarkerRef.current) {
           try {
-            return (await vision.PoseLandmarker.createFromOptions(fileset, {
-              baseOptions: { modelAssetPath: modelUrl, delegate: "GPU" },
-              runningMode: "VIDEO",
-              numPoses: 2,
-              minPoseDetectionConfidence: 0.4,
-              minPosePresenceConfidence: 0.4,
-              minTrackingConfidence: 0.4,
-            })) as unknown as PoseLandmarkerType;
-          } catch {
-            return (await vision.PoseLandmarker.createFromOptions(fileset, {
-              baseOptions: { modelAssetPath: modelUrl, delegate: "CPU" },
-              runningMode: "VIDEO",
-              numPoses: 2,
-              minPoseDetectionConfidence: 0.4,
-              minPosePresenceConfidence: 0.4,
-              minTrackingConfidence: 0.4,
-            })) as unknown as PoseLandmarkerType;
-          }
-        };
-
-        let lm: PoseLandmarkerType;
-        let loadedTier: "lite" | "full" = tier;
-        if (tier === "full") {
-          try {
-            lm = await tryLoad(POSE_MODEL_FULL_URL);
-          } catch {
-            lm = await tryLoad(POSE_MODEL_LITE_URL);
-            loadedTier = "lite";
-          }
-        } else {
-          lm = await tryLoad(POSE_MODEL_LITE_URL);
+            landmarkerRef.current.close();
+          } catch {}
+          landmarkerRef.current = null;
+          landmarkerTierRef.current = null;
         }
 
-        landmarkerRef.current = lm;
-        landmarkerTierRef.current = loadedTier;
-        setModelStatus("ready");
-        return lm;
-      } catch (err) {
-        const msg =
-          err instanceof Error
-            ? err.message
-            : "Could not initialize movement tracker on this device.";
-        setModelStatus("error");
-        setErrorMsg(msg);
-        reportClientError("POSE_MODEL_LOAD_ERROR", msg, { stationId, tier });
-        throw err;
-      }
+        setModelStatus("loading");
+        setErrorMsg(null);
+        try {
+          const vision = await import("@mediapipe/tasks-vision");
+          const fileset = await vision.FilesetResolver.forVisionTasks("/mediapipe/wasm");
+
+          const tryLoad = async (modelUrl: string) => {
+            try {
+              return (await withTimeout(
+                vision.PoseLandmarker.createFromOptions(fileset, {
+                  baseOptions: { modelAssetPath: modelUrl, delegate: "GPU" },
+                  runningMode: "VIDEO",
+                  numPoses: 2,
+                  minPoseDetectionConfidence: 0.4,
+                  minPosePresenceConfidence: 0.4,
+                  minTrackingConfidence: 0.4,
+                }),
+                12_000,
+                "GPU model load",
+              )) as unknown as PoseLandmarkerType;
+            } catch {
+              return (await withTimeout(
+                vision.PoseLandmarker.createFromOptions(fileset, {
+                  baseOptions: { modelAssetPath: modelUrl, delegate: "CPU" },
+                  runningMode: "VIDEO",
+                  numPoses: 2,
+                  minPoseDetectionConfidence: 0.4,
+                  minPosePresenceConfidence: 0.4,
+                  minTrackingConfidence: 0.4,
+                }),
+                15_000,
+                "CPU model load",
+              )) as unknown as PoseLandmarkerType;
+            }
+          };
+
+          let lm: PoseLandmarkerType;
+          let loadedTier: "lite" | "full" = tier;
+          if (tier === "full") {
+            try {
+              lm = await tryLoad(POSE_MODEL_FULL_URL);
+            } catch {
+              lm = await tryLoad(POSE_MODEL_LITE_URL);
+              loadedTier = "lite";
+            }
+          } else {
+            lm = await tryLoad(POSE_MODEL_LITE_URL);
+          }
+
+          landmarkerRef.current = lm;
+          landmarkerTierRef.current = loadedTier;
+          setModelStatus("ready");
+          return lm;
+        } catch (err) {
+          const msg =
+            err instanceof Error
+              ? err.message
+              : "Could not initialize movement tracker on this device.";
+          setModelStatus("error");
+          setErrorMsg(`${msg} Try tapping Upload Video or refreshing the app.`);
+          reportClientError("POSE_MODEL_LOAD_ERROR", msg, { stationId, tier, isMobile });
+          throw err;
+        } finally {
+          landmarkerLoadingRef.current = null;
+        }
+      })();
+
+      landmarkerLoadingRef.current = loader;
+      return loader;
     },
     [stationId],
   );
@@ -370,6 +416,8 @@ export function FaultLineApp() {
   );
 
   const persistSession = useCallback((built: HyroxSessionSummary) => {
+    if (savedForRunRef.current) return;
+    savedForRunRef.current = true;
     setSummary(built);
     setStep("review");
     setFbRating(null);
@@ -548,6 +596,7 @@ export function FaultLineApp() {
       analyzerRef.current.reset(stationId);
       setMode("camera");
       setIsTracking(true);
+      savedForRunRef.current = false;
       sessionStartMsRef.current = Date.now();
       await requestWakeLock();
 
@@ -594,24 +643,30 @@ export function FaultLineApp() {
       await ensureLandmarker("full");
       analyzerRef.current.setThresholds(thresholdsRef.current);
       analyzerRef.current.reset(stationId);
+      savedForRunRef.current = false;
       sessionStartMsRef.current = Date.now();
     } catch {}
   };
 
   const handleRunVideoCheck = async () => {
-    if (!videoRef.current || mode !== "video") return;
+    if (!videoRef.current || mode !== "video" || isTracking || modelStatus === "loading") return;
     trackEvent("run_analysis_click", { stationId });
     try {
+      const video = videoRef.current;
+      // Mute before awaiting so iOS Safari/PWA always permits programmatic video.play().
+      video.muted = true;
       await ensureLandmarker("full");
-      if (videoRef.current.ended) {
-        videoRef.current.currentTime = 0;
+      if (video.ended || savedForRunRef.current) {
+        video.currentTime = 0;
         analyzerRef.current.reset(stationId);
+        savedForRunRef.current = false;
         setSummary(null);
       }
       setIsTracking(true);
-      await videoRef.current.play();
+      await video.play();
       runDetectionLoop("video");
     } catch (err) {
+      setIsTracking(false);
       const msg = err instanceof Error ? err.message : "Could not analyze video.";
       setErrorMsg(msg);
       reportClientError("VIDEO_ANALYSIS_ERROR", msg, { stationId });
@@ -690,12 +745,12 @@ export function FaultLineApp() {
       <FaultLineSplash />
       {/* Minimal Header */}
       <header className="sticky top-0 z-30 border-b border-[#e6e4de] bg-[#f7f7f4]/90 backdrop-blur-md">
-        <div className="mx-auto flex h-15 max-w-5xl items-center justify-between px-4 sm:px-6">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#141413] text-white">
+        <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-2 px-3 sm:h-15 sm:px-6">
+          <div className="flex shrink-0 items-center gap-2">
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#141413] text-white sm:h-8 sm:w-8">
               <svg
-                width="15"
-                height="15"
+                width="14"
+                height="14"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
@@ -707,7 +762,7 @@ export function FaultLineApp() {
               </svg>
             </div>
             <div className="flex items-center gap-2">
-              <span className="text-[15px] font-semibold tracking-tight text-[#141413]">
+              <span className="whitespace-nowrap text-[14px] font-semibold tracking-tight text-[#141413] sm:text-[15px]">
                 Fault Line
               </span>
               <span className="hidden rounded-sm bg-[#eceae3] px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-[#52514c] sm:inline">
@@ -716,10 +771,10 @@ export function FaultLineApp() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 items-center gap-2">
             <nav
               aria-label="Navigation"
-              className="flex items-center gap-0.5 rounded-lg border border-[#e6e4de] bg-white p-1"
+              className="flex items-center gap-0.5 rounded-lg border border-[#e6e4de] bg-white p-0.5 sm:p-1"
             >
               {(
                 [
@@ -733,7 +788,7 @@ export function FaultLineApp() {
                   key={item.id}
                   type="button"
                   onClick={() => setStep(item.id)}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                  className={`whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-medium transition sm:px-2.5 sm:text-xs ${
                     step === item.id
                       ? "bg-[#141413] text-white"
                       : "text-[#686762] hover:text-[#141413]"
@@ -936,7 +991,7 @@ export function FaultLineApp() {
                         ref={videoRef}
                         src={mode === "video" ? (videoUrl ?? undefined) : undefined}
                         playsInline
-                        muted={mode === "camera"}
+                        muted
                         controls={mode === "video" && !isTracking}
                         className="aspect-video w-full object-contain"
                       />
@@ -961,10 +1016,11 @@ export function FaultLineApp() {
                         <button
                           type="button"
                           onClick={handleRunVideoCheck}
-                          className="inline-flex items-center gap-1.5 rounded-md bg-[#141413] px-4 py-2 text-xs font-medium text-white transition hover:bg-[#2a2a28]"
+                          disabled={modelStatus === "loading"}
+                          className="inline-flex items-center gap-1.5 rounded-md bg-[#141413] px-4 py-2 text-xs font-medium text-white transition hover:bg-[#2a2a28] disabled:opacity-60"
                         >
                           <Play className="h-3.5 w-3.5 fill-current" />
-                          Analyze Clip
+                          {modelStatus === "loading" ? "Loading tracker..." : "Analyze Clip"}
                         </button>
                       )}
                       {isTracking && (

@@ -1,11 +1,10 @@
 import type { NextConfig } from "next";
 
-const isDev = process.env.NODE_ENV !== "production";
-
-// CSP tailored so Next.js, MediaPipe BlazePose WASM, camera streams, and Google Fonts run cleanly.
+// Include 'unsafe-eval' alongside 'wasm-unsafe-eval' because MediaPipe's Emscripten WASM
+// loader requires it on iOS Safari and standalone Home Screen PWAs.
 const cspDirectives = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${isDev ? " 'unsafe-eval'" : ""} blob:`,
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob:",
   "style-src 'self' 'unsafe-inline'",
   "font-src 'self' data:",
   "img-src 'self' data: blob:",
