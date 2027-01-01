@@ -247,24 +247,6 @@ export function FaultLineApp() {
     if (landmarkerRef.current) return landmarkerRef.current;
     if (landmarkerLoadingRef.current) return landmarkerLoadingRef.current;
 
-    const withTimeout = <T,>(promise: Promise<T>, ms: number, label: string): Promise<T> =>
-      new Promise<T>((resolve, reject) => {
-        const id = window.setTimeout(
-          () => reject(new Error(`${label} timed out after ${Math.round(ms / 1000)}s`)),
-          ms,
-        );
-        promise.then(
-          (v) => {
-            window.clearTimeout(id);
-            resolve(v);
-          },
-          (e) => {
-            window.clearTimeout(id);
-            reject(e);
-          },
-        );
-      });
-
     const loader = (async () => {
       setModelStatus("loading");
       setErrorMsg(null);
@@ -274,31 +256,24 @@ export function FaultLineApp() {
 
         let lm: PoseLandmarkerType;
         try {
-          lm = (await withTimeout(
-            vision.PoseLandmarker.createFromOptions(fileset, {
-              baseOptions: { modelAssetPath: POSE_MODEL_URL, delegate: "GPU" },
-              runningMode: "VIDEO",
-              numPoses: 2,
-              minPoseDetectionConfidence: 0.4,
-              minPosePresenceConfidence: 0.4,
-              minTrackingConfidence: 0.4,
-            }),
-            12_000,
-            "GPU model load",
-          )) as unknown as PoseLandmarkerType;
+          // Exact single-delegate startup from b703a9a (no competing timeout spawning zombie CPU load).
+          lm = (await vision.PoseLandmarker.createFromOptions(fileset, {
+            baseOptions: { modelAssetPath: POSE_MODEL_URL, delegate: "GPU" },
+            runningMode: "VIDEO",
+            numPoses: 2,
+            minPoseDetectionConfidence: 0.4,
+            minPosePresenceConfidence: 0.4,
+            minTrackingConfidence: 0.4,
+          })) as unknown as PoseLandmarkerType;
         } catch {
-          lm = (await withTimeout(
-            vision.PoseLandmarker.createFromOptions(fileset, {
-              baseOptions: { modelAssetPath: POSE_MODEL_URL, delegate: "CPU" },
-              runningMode: "VIDEO",
-              numPoses: 2,
-              minPoseDetectionConfidence: 0.4,
-              minPosePresenceConfidence: 0.4,
-              minTrackingConfidence: 0.4,
-            }),
-            15_000,
-            "CPU model load",
-          )) as unknown as PoseLandmarkerType;
+          lm = (await vision.PoseLandmarker.createFromOptions(fileset, {
+            baseOptions: { modelAssetPath: POSE_MODEL_URL, delegate: "CPU" },
+            runningMode: "VIDEO",
+            numPoses: 2,
+            minPoseDetectionConfidence: 0.4,
+            minPosePresenceConfidence: 0.4,
+            minTrackingConfidence: 0.4,
+          })) as unknown as PoseLandmarkerType;
         }
 
         landmarkerRef.current = lm;
@@ -328,8 +303,12 @@ export function FaultLineApp() {
       const video = videoRef.current;
       if (!canvas || !video) return;
 
-      const width = video.videoWidth || 640;
-      const height = video.videoHeight || 360;
+      const rawW = video.videoWidth || 640;
+      const rawH = video.videoHeight || 360;
+      // Cap overlay backing canvas to 640px wide so 1080p/4K iPhone clips stay buttery smooth.
+      const scale = rawW > 640 ? 640 / rawW : 1;
+      const width = Math.round(rawW * scale);
+      const height = Math.round(rawH * scale);
       if (canvas.width !== width || canvas.height !== height) {
         canvas.width = width;
         canvas.height = height;
@@ -447,12 +426,20 @@ export function FaultLineApp() {
 
   const runDetectionLoop = useCallback(
     (inputMode: "camera" | "video") => {
+      let lastRunMs = 0;
       const tick = () => {
         const video = videoRef.current;
         const lm = landmarkerRef.current;
         if (!video || !lm) return;
 
-        if (video.readyState >= 2 && video.currentTime !== lastVideoTimeRef.current) {
+        const nowMs = performance.now();
+        // Pace inference gently (~30 FPS max) so iPhone video playback doesn't starve the compositor.
+        if (
+          video.readyState >= 2 &&
+          video.currentTime !== lastVideoTimeRef.current &&
+          nowMs - lastRunMs >= 28
+        ) {
+          lastRunMs = nowMs;
           lastVideoTimeRef.current = video.currentTime;
           try {
             const nextTs = Math.max(lastDetectTsRef.current + 1, Math.floor(performance.now()));

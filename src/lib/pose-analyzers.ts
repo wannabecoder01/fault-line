@@ -438,10 +438,18 @@ export class HyroxSessionAnalyzer {
           ? Math.max(0, (midHip.y - this.standingHipYBaseline) / torsoLen)
           : 0;
 
+      const isStandingClear =
+        (currentKneeAngle !== null && currentKneeAngle >= cfg.minStandKneeAngleDeg - 4) ||
+        (this.standingHipYBaseline !== null &&
+          hipDropRatio <= 0.14 &&
+          (currentKneeAngle === null || currentKneeAngle >= 130));
+
+      // Avoid keeping isDescending stuck true from tilted hipKneeDelta when athlete clearly stood up.
       const isDescending =
-        (currentKneeAngle !== null && currentKneeAngle < 136) ||
-        hipKneeDelta > -0.1 ||
-        hipDropRatio >= 0.22;
+        !isStandingClear &&
+        ((currentKneeAngle !== null && currentKneeAngle < 138) ||
+          hipDropRatio >= 0.22 ||
+          (currentKneeAngle === null && hipKneeDelta > -0.08));
 
       if (wristOverheadMargin !== null) {
         this.maxOverheadWristMargin = Math.max(this.maxOverheadWristMargin, wristOverheadMargin);
@@ -469,10 +477,7 @@ export class HyroxSessionAnalyzer {
           hipDropRatio >= cfg.minHipDropTorsoRatio;
         phaseLabel = liveDepthOk ? "Depth looks good" : "Squat smoothly";
         liveFault = !liveDepthOk && this.maxTorsoLeanInRep > cfg.maxTorsoLeanDeg;
-      } else if (
-        this.inRepBottom &&
-        (currentKneeAngle === null || currentKneeAngle >= cfg.minStandKneeAngleDeg)
-      ) {
+      } else if (this.inRepBottom && isStandingClear) {
         if (timestampSec - this.repStartTime >= cfg.minRepDurationSec) {
           // Structure-first depth check: accept the rep if ANY solid depth signal passed
           // (relative hip drop, hip-vs-knee plane, OR knee bend angle).
