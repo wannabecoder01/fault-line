@@ -6,9 +6,9 @@ import {
   Activity,
   AlertTriangle,
   ArrowLeft,
-  BarChart3,
   Check,
   CheckCircle2,
+  ChevronDown,
   Copy,
   Database,
   Eye,
@@ -16,7 +16,6 @@ import {
   Lock,
   LogOut,
   Monitor,
-  MousePointerClick,
   RefreshCw,
   RotateCcw,
   Sliders,
@@ -26,13 +25,22 @@ import {
   ThumbsUp,
   Users,
 } from "lucide-react";
-import { FaultLineLogo } from "@/components/FaultLineLogo";
+import { FaultFitLogo } from "@/components/FaultLineLogo";
+import { BRAND } from "@/lib/brand";
 import type { CoachThresholds, ThresholdDiffItem } from "@/lib/coach-thresholds";
+
+const PENALTY_STATIONS = new Set([
+  "wall-balls",
+  "sandbag-lunges",
+  "burpee-broad-jumps",
+]);
 
 interface DeviceInfoPayload {
   deviceType?: string;
   os?: string;
   browser?: string;
+  displayMode?: "PWA" | "Browser";
+  isStandalone?: boolean;
   screen?: string;
   viewport?: string;
   dpr?: number;
@@ -146,15 +154,60 @@ interface AiProposal {
   diffs: ThresholdDiffItem[];
 }
 
-type AdminTab = "analytics" | "users" | "errors" | "sessions" | "feedback" | "tuning";
+type AdminTab = "overview" | "users" | "errors" | "checks" | "tuning";
+type DisplayMode = "PWA" | "Browser" | "Unknown";
 
-const USER_CHIP_PALETTES = [
-  "border-[#D20A2E]/20 bg-[#D20A2E]/[0.02] text-[#9b0822]",
-  "border-[#1d4ed8]/30 bg-[#1d4ed8]/[0.06] text-[#1e3a8a]",
-  "border-[#0f766e]/30 bg-[#0f766e]/[0.06] text-[#115e59]",
-  "border-[#b45309]/30 bg-[#b45309]/[0.07] text-[#92400e]",
-  "border-[#6d28d9]/30 bg-[#6d28d9]/[0.06] text-[#4c1d95]",
-  "border-[#141413]/25 bg-[#141413]/[0.06] text-[#141413]",
+function resolveDisplayMode(
+  info?: DeviceInfoPayload | null,
+  fallbackType?: string | null,
+): DisplayMode {
+  if (info?.displayMode === "PWA" || info?.isStandalone === true) return "PWA";
+  if (info?.displayMode === "Browser" || info?.isStandalone === false) return "Browser";
+  if (fallbackType) {
+    if (/\bpwa\b|standalone/i.test(fallbackType)) return "PWA";
+    if (/\bbrowser\b/i.test(fallbackType)) return "Browser";
+  }
+  return "Unknown";
+}
+
+function actorLabel(username?: string | null, deviceId?: string | null): string {
+  if (username) return `@${username}`;
+  if (deviceId) return `guest:${deviceId.slice(-6)}`;
+  return "guest";
+}
+
+function dayKey(iso: string): string {
+  return iso.slice(0, 10);
+}
+
+function timeAgo(iso: string): string {
+  const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+  if (diffSec < 60) return "just now";
+  const m = Math.floor(diffSec / 60);
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h ago`;
+  const d = Math.floor(h / 24);
+  return `${d}d ago`;
+}
+
+function formatDeviceSummary(info?: DeviceInfoPayload | null, fallback?: string | null): string {
+  if (info?.deviceType || info?.os || info?.browser) {
+    return [info.deviceType, info.os, info.browser, info.screen]
+      .filter(Boolean)
+      .join(" · ");
+  }
+  if (info?.summary) return info.summary;
+  return fallback || "Unknown device";
+}
+
+const USER_CHIP_COLORS = [
+  "bg-[#ff0033]/10 text-[#d9002b]",
+  "bg-[#007aff]/10 text-[#0055b3]",
+  "bg-[#34c759]/12 text-[#1b7f36]",
+  "bg-[#ff9f0a]/15 text-[#9a5b00]",
+  "bg-[#af52de]/12 text-[#7a24a8]",
+  "bg-black/8 text-black",
 ];
 
 function hashString(input: string): number {
@@ -165,27 +218,36 @@ function hashString(input: string): number {
   return h;
 }
 
-function getActorBadgeClass(username?: string | null): string {
-  if (!username) {
-    return "border border-dashed border-[#c9c5bc] bg-[#fafaf8] text-[#686762]";
-  }
-  return `border ${USER_CHIP_PALETTES[hashString(username) % USER_CHIP_PALETTES.length]}`;
+function ActorChip({
+  username,
+  deviceId,
+}: {
+  username?: string | null;
+  deviceId?: string | null;
+}) {
+  const cls = username
+    ? USER_CHIP_COLORS[hashString(username) % USER_CHIP_COLORS.length]
+    : "bg-black/[0.05] text-[#6e6e73]";
+  return (
+    <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${cls}`}>
+      {actorLabel(username, deviceId)}
+    </span>
+  );
 }
 
-function actorLabel(username?: string | null, deviceId?: string | null): string {
-  if (username) return `@${username}`;
-  if (deviceId) return `guest:${deviceId.slice(-6)}`;
-  return "guest";
-}
-
-function formatDeviceMeta(info?: DeviceInfoPayload | null, fallback?: string | null): string {
-  if (info?.summary) return info.summary;
-  if (info?.deviceType || info?.browser || info?.os) {
-    return [info.deviceType, info.os, info.browser, info.screen]
-      .filter(Boolean)
-      .join(" · ");
-  }
-  return fallback || "Unknown device";
+function ModeBadge({ mode }: { mode: DisplayMode }) {
+  if (mode === "Unknown") return null;
+  return (
+    <span
+      className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+        mode === "PWA"
+          ? "bg-black text-white"
+          : "bg-[#f2f2f7] text-[#6e6e73]"
+      }`}
+    >
+      {mode}
+    </span>
+  );
 }
 
 export default function AdminDashboardPage() {
@@ -199,8 +261,10 @@ export default function AdminDashboardPage() {
 
   const [data, setData] = useState<AdminSnapshot | null>(null);
   const [loading, setLoading] = useState(false);
-  const [tab, setTab] = useState<AdminTab>("analytics");
+  const [tab, setTab] = useState<AdminTab>("overview");
   const [userFilter, setUserFilter] = useState<string>("all");
+  const [errorFilter, setErrorFilter] = useState<"all" | "error" | "warning" | "pwa" | "browser">("all");
+  const [checkFilter, setCheckFilter] = useState<"all" | "zero" | "flagged" | "upload" | "camera" | "bad">("all");
   const [copied, setCopied] = useState(false);
 
   // AI Tuning state
@@ -292,7 +356,7 @@ export default function AdminDashboardPage() {
     setAuthState("locked");
   };
 
-  // Map every deviceId -> best known device summary across events/errors/sessions
+  // Build device directory enriched with PWA/Browser modes and active calendar days
   const deviceDirectory = useMemo(() => {
     const map = new Map<
       string,
@@ -304,10 +368,12 @@ export default function AdminDashboardPage() {
         browser: string | null;
         screen: string | null;
         timezone: string | null;
+        modes: Set<DisplayMode>;
         users: Set<string>;
-        events: number;
+        activeDays: Set<string>;
         sessions: number;
         errors: number;
+        feedback: number;
         lastSeen: string;
       }
     >();
@@ -321,35 +387,42 @@ export default function AdminDashboardPage() {
       kind: "event" | "session" | "error" | "feedback",
     ) => {
       if (!deviceId) return;
+      const mode = resolveDisplayMode(info, fallbackType);
       let row = map.get(deviceId);
       if (!row) {
         row = {
           deviceId,
-          summary: formatDeviceMeta(info, fallbackType),
+          summary: formatDeviceSummary(info, fallbackType),
           deviceType: info?.deviceType ?? fallbackType ?? "Unknown",
           os: info?.os ?? null,
           browser: info?.browser ?? null,
           screen: info?.screen ?? null,
           timezone: info?.timezone ?? null,
+          modes: new Set(),
           users: new Set(),
-          events: 0,
+          activeDays: new Set([dayKey(ts)]),
           sessions: 0,
           errors: 0,
+          feedback: 0,
           lastSeen: ts,
         };
         map.set(deviceId, row);
       } else {
-        if (info?.summary) row.summary = info.summary;
+        if (info?.os || info?.browser || info?.screen) {
+          row.summary = formatDeviceSummary(info, fallbackType);
+        }
         if (info?.os && !row.os) row.os = info.os;
         if (info?.browser && !row.browser) row.browser = info.browser;
         if (info?.screen && !row.screen) row.screen = info.screen;
         if (info?.timezone && !row.timezone) row.timezone = info.timezone;
         if (ts > row.lastSeen) row.lastSeen = ts;
+        row.activeDays.add(dayKey(ts));
       }
+      if (mode !== "Unknown") row.modes.add(mode);
       if (username) row.users.add(username);
-      if (kind === "event") row.events += 1;
       if (kind === "session") row.sessions += 1;
       if (kind === "error") row.errors += 1;
+      if (kind === "feedback") row.feedback += 1;
     };
 
     for (const e of data?.events ?? []) {
@@ -371,6 +444,7 @@ export default function AdminDashboardPage() {
   const matchesFilter = useCallback(
     (row: { username?: string | null; device_id?: string | null }) => {
       if (userFilter === "all") return true;
+      if (userFilter === "accounts") return Boolean(row.username);
       if (userFilter === "guests") return !row.username;
       if (userFilter.startsWith("dev:")) return row.device_id === userFilter.slice(4);
       return row.username === userFilter;
@@ -380,6 +454,7 @@ export default function AdminDashboardPage() {
 
   const filtered = useMemo(() => {
     return {
+      // Ignore noisy legacy click events completely
       events: (data?.events ?? []).filter(matchesFilter),
       errors: (data?.errors ?? []).filter(matchesFilter),
       sessions: (data?.sessions ?? []).filter(matchesFilter),
@@ -396,11 +471,14 @@ export default function AdminDashboardPage() {
         displayName: string;
         email: string;
         createdAt: string;
-        devices: Set<string>;
         deviceIds: Set<string>;
+        modes: Set<DisplayMode>;
+        activeDays: Set<string>;
         sessions: number;
         feedback: number;
+        badFeedback: number;
         errors: number;
+        lastSeen: string | null;
       }
     >();
 
@@ -410,46 +488,62 @@ export default function AdminDashboardPage() {
         displayName: p.display_name,
         email: p.email,
         createdAt: p.created_at,
-        devices: new Set(),
         deviceIds: new Set(),
+        modes: new Set(),
+        activeDays: new Set(),
         sessions: 0,
         feedback: 0,
+        badFeedback: 0,
         errors: 0,
+        lastSeen: null,
       });
     }
+
+    const markLast = (u: { lastSeen: string | null }, ts: string) => {
+      if (!u.lastSeen || ts > u.lastSeen) u.lastSeen = ts;
+    };
 
     for (const s of data?.sessions ?? []) {
       if (!s.username) continue;
       const u = byUsername.get(s.username);
-      if (u) {
-        u.sessions += 1;
-        if (s.device_type) u.devices.add(s.device_type);
-        if (s.device_id) u.deviceIds.add(s.device_id);
-      }
+      if (!u) continue;
+      u.sessions += 1;
+      if (s.device_id) u.deviceIds.add(s.device_id);
+      const m = resolveDisplayMode(undefined, s.device_type);
+      if (m !== "Unknown") u.modes.add(m);
+      u.activeDays.add(dayKey(s.created_at));
+      markLast(u, s.created_at);
     }
     for (const f of data?.feedback ?? []) {
       if (!f.username) continue;
       const u = byUsername.get(f.username);
-      if (u) {
-        u.feedback += 1;
-        if (f.device_id) u.deviceIds.add(f.device_id);
-      }
+      if (!u) continue;
+      u.feedback += 1;
+      if (f.rating === "bad") u.badFeedback += 1;
+      if (f.device_id) u.deviceIds.add(f.device_id);
+      u.activeDays.add(dayKey(f.created_at));
+      markLast(u, f.created_at);
     }
     for (const e of data?.errors ?? []) {
       if (!e.username) continue;
       const u = byUsername.get(e.username);
-      if (u) {
-        u.errors += 1;
-        if (e.device_id) u.deviceIds.add(e.device_id);
-      }
+      if (!u) continue;
+      u.errors += 1;
+      if (e.device_id) u.deviceIds.add(e.device_id);
+      const m = resolveDisplayMode(e.context?.deviceInfo, null);
+      if (m !== "Unknown") u.modes.add(m);
+      u.activeDays.add(dayKey(e.created_at));
+      markLast(u, e.created_at);
     }
     for (const ev of data?.events ?? []) {
       if (!ev.username) continue;
       const u = byUsername.get(ev.username);
-      if (u) {
-        if (ev.device_type) u.devices.add(ev.device_type);
-        if (ev.device_id) u.deviceIds.add(ev.device_id);
-      }
+      if (!u) continue;
+      if (ev.device_id) u.deviceIds.add(ev.device_id);
+      const m = resolveDisplayMode(ev.properties?.deviceInfo, ev.device_type);
+      if (m !== "Unknown") u.modes.add(m);
+      u.activeDays.add(dayKey(ev.created_at));
+      markLast(u, ev.created_at);
     }
 
     const guestDevices = Array.from(deviceDirectory.values())
@@ -457,32 +551,55 @@ export default function AdminDashboardPage() {
       .sort((a, b) => (b.lastSeen > a.lastSeen ? 1 : -1));
 
     return {
-      list: Array.from(byUsername.values()).sort((a, b) => b.sessions - a.sessions),
+      list: Array.from(byUsername.values()).sort(
+        (a, b) => (b.lastSeen ?? b.createdAt).localeCompare(a.lastSeen ?? a.createdAt),
+      ),
       guestDevices,
     };
   }, [data, deviceDirectory]);
 
-  const stats = useMemo(() => {
+  // Core testing metrics (no click spam!)
+  const metrics = useMemo(() => {
     const events = filtered.events;
+    const sessions = filtered.sessions;
+    const errors = filtered.errors;
     const feedback = filtered.feedback;
 
-    const deviceCounts = new Map<string, number>();
+    // 1. Setup completion funnel (unique device/user keys)
+    const setupStartedActors = new Set<string>();
+    const setupDoneActors = new Set<string>();
+    const goalCounts: Record<string, number> = {};
+
+    // 2. Speed vitals (real page loads only)
     const loadTimes: number[] = [];
     const ttfbTimes: number[] = [];
-    const domReadyTimes: number[] = [];
-    let signedInEvents = 0;
-    let guestEvents = 0;
+    const domTimes: number[] = [];
+
+    // 3. Unique actors + active calendar days for Day-2+ retention
+    const actorDays = new Map<string, Set<string>>();
+    const touchActor = (
+      username: string | null | undefined,
+      deviceId: string | null | undefined,
+      ts: string,
+    ) => {
+      const key = username ? `u:${username}` : deviceId ? `d:${deviceId}` : null;
+      if (!key) return;
+      let set = actorDays.get(key);
+      if (!set) {
+        set = new Set();
+        actorDays.set(key, set);
+      }
+      set.add(dayKey(ts));
+    };
 
     for (const e of events) {
-      if (e.username) signedInEvents += 1;
-      else guestEvents += 1;
-
-      const label =
-        e.properties?.deviceInfo?.deviceType && e.properties?.deviceInfo?.browser
-          ? `${e.properties.deviceInfo.deviceType} · ${e.properties.deviceInfo.browser}`
-          : e.device_type;
-      if (label) {
-        deviceCounts.set(label, (deviceCounts.get(label) ?? 0) + 1);
+      touchActor(e.username, e.device_id, e.created_at);
+      const actorKey = e.username ? `u:${e.username}` : e.device_id ? `d:${e.device_id}` : e.id;
+      if (e.event_name === "setup_started") setupStartedActors.add(actorKey);
+      if (e.event_name === "setup_completed") {
+        setupDoneActors.add(actorKey);
+        const goal = String(e.properties?.goal ?? "");
+        if (goal) goalCounts[goal] = (goalCounts[goal] ?? 0) + 1;
       }
       if (e.event_name === "page_vitals") {
         const ms = Number(e.properties?.loadMs ?? 0);
@@ -490,27 +607,181 @@ export default function AdminDashboardPage() {
         const dom = Number(e.properties?.domReadyMs ?? 0);
         if (ms > 0) loadTimes.push(ms);
         if (ttfb > 0) ttfbTimes.push(ttfb);
-        if (dom > 0) domReadyTimes.push(dom);
+        if (dom > 0) domTimes.push(dom);
       }
+    }
+    for (const s of sessions) touchActor(s.username, s.device_id, s.created_at);
+    for (const er of errors) touchActor(er.username, er.device_id, er.created_at);
+    for (const f of feedback) touchActor(f.username, f.device_id, f.created_at);
+
+    const totalActors = actorDays.size;
+    const returningActors = Array.from(actorDays.values()).filter((s) => s.size >= 2).length;
+    const retentionPct =
+      totalActors > 0 ? Math.round((returningActors / totalActors) * 100) : null;
+
+    const setupPct =
+      setupStartedActors.size > 0
+        ? Math.min(100, Math.round((setupDoneActors.size / setupStartedActors.size) * 100))
+        : null;
+
+    const uploadChecks = sessions.filter((s) => s.source === "video").length;
+    const cameraChecks = sessions.filter((s) => s.source === "camera").length;
+    const zeroRepChecks = sessions.filter(
+      (s) => PENALTY_STATIONS.has(s.station_id) && s.total_reps === 0,
+    ).length;
+
+    const goodFb = feedback.filter((f) => f.rating === "good").length;
+    const badFb = feedback.filter((f) => f.rating === "bad").length;
+    const accuracyPct =
+      feedback.length > 0 ? Math.round((goodFb / feedback.length) * 100) : null;
+
+    // Browser vs PWA breakdown
+    const modeStats = {
+      PWA: { sessions: 0, errors: 0, devices: new Set<string>() },
+      Browser: { sessions: 0, errors: 0, devices: new Set<string>() },
+      Unknown: { sessions: 0, errors: 0, devices: new Set<string>() },
+    };
+    for (const s of sessions) {
+      const m = resolveDisplayMode(undefined, s.device_type);
+      modeStats[m].sessions += 1;
+      if (s.device_id) modeStats[m].devices.add(s.device_id);
+    }
+    for (const er of errors) {
+      const m = resolveDisplayMode(er.context?.deviceInfo, null);
+      modeStats[m].errors += 1;
+      if (er.device_id) modeStats[m].devices.add(er.device_id);
+    }
+    for (const ev of events) {
+      const m = resolveDisplayMode(ev.properties?.deviceInfo, ev.device_type);
+      if (ev.device_id) modeStats[m].devices.add(ev.device_id);
+    }
+
+    // Error code grouping
+    const errorCodes = new Map<string, number>();
+    let warningCount = 0;
+    let criticalCount = 0;
+    for (const er of errors) {
+      const code = er.error_code || "UNSPECIFIED";
+      errorCodes.set(code, (errorCodes.get(code) ?? 0) + 1);
+      if (er.severity === "warning") warningCount += 1;
+      else criticalCount += 1;
+    }
+
+    // Station testing breakdown
+    const stationMap = new Map<
+      string,
+      {
+        stationId: string;
+        stationName: string;
+        isPenalty: boolean;
+        sets: number;
+        totalReps: number;
+        cleanReps: number;
+        zeroReps: number;
+        goodFb: number;
+        badFb: number;
+      }
+    >();
+    for (const s of sessions) {
+      let row = stationMap.get(s.station_id);
+      if (!row) {
+        row = {
+          stationId: s.station_id,
+          stationName: s.station_name,
+          isPenalty: PENALTY_STATIONS.has(s.station_id),
+          sets: 0,
+          totalReps: 0,
+          cleanReps: 0,
+          zeroReps: 0,
+          goodFb: 0,
+          badFb: 0,
+        };
+        stationMap.set(s.station_id, row);
+      }
+      row.sets += 1;
+      row.totalReps += s.total_reps;
+      row.cleanReps += s.clean_reps;
+      if (row.isPenalty && s.total_reps === 0) row.zeroReps += 1;
+    }
+    for (const f of feedback) {
+      let row = stationMap.get(f.station_id);
+      if (!row) {
+        row = {
+          stationId: f.station_id,
+          stationName: f.station_name,
+          isPenalty: PENALTY_STATIONS.has(f.station_id),
+          sets: 0,
+          totalReps: 0,
+          cleanReps: 0,
+          zeroReps: 0,
+          goodFb: 0,
+          badFb: 0,
+        };
+        stationMap.set(f.station_id, row);
+      }
+      if (f.rating === "good") row.goodFb += 1;
+      else row.badFb += 1;
     }
 
     const avg = (arr: number[]) =>
       arr.length > 0 ? Math.round(arr.reduce((a, b) => a + b, 0) / arr.length) : null;
 
-    const goodFb = feedback.filter((f) => f.rating === "good").length;
-    const positiveRate =
-      feedback.length > 0 ? Math.round((goodFb / feedback.length) * 100) : null;
-
     return {
-      devices: Array.from(deviceCounts.entries()).sort((a, b) => b[1] - a[1]),
+      totalActors,
+      returningActors,
+      retentionPct,
+      setupStarted: setupStartedActors.size,
+      setupDone: setupDoneActors.size,
+      setupPct,
+      goalCounts,
+      uploadChecks,
+      cameraChecks,
+      zeroRepChecks,
+      goodFb,
+      badFb,
+      accuracyPct,
+      modeStats,
+      errorCodes: Array.from(errorCodes.entries()).sort((a, b) => b[1] - a[1]),
+      warningCount,
+      criticalCount,
       avgLoadMs: avg(loadTimes),
       avgTtfbMs: avg(ttfbTimes),
-      avgDomMs: avg(domReadyTimes),
-      signedInEvents,
-      guestEvents,
-      positiveRate,
+      avgDomMs: avg(domTimes),
+      stations: Array.from(stationMap.values()).sort((a, b) => {
+        if (a.isPenalty !== b.isPenalty) return a.isPenalty ? -1 : 1;
+        return b.sets - a.sets;
+      }),
     };
   }, [filtered]);
+
+  const displayedErrors = useMemo(() => {
+    return filtered.errors.filter((er) => {
+      if (errorFilter === "error") return er.severity !== "warning";
+      if (errorFilter === "warning") return er.severity === "warning";
+      if (errorFilter === "pwa") return resolveDisplayMode(er.context?.deviceInfo, null) === "PWA";
+      if (errorFilter === "browser")
+        return resolveDisplayMode(er.context?.deviceInfo, null) === "Browser";
+      return true;
+    });
+  }, [filtered.errors, errorFilter]);
+
+  const displayedSessions = useMemo(() => {
+    return filtered.sessions.filter((s) => {
+      if (checkFilter === "zero")
+        return PENALTY_STATIONS.has(s.station_id) && s.total_reps === 0;
+      if (checkFilter === "flagged") return s.risk_reps > 0 || s.estimated_penalty_sec > 0;
+      if (checkFilter === "upload") return s.source === "video";
+      if (checkFilter === "camera") return s.source === "camera";
+      if (checkFilter === "bad") return false;
+      return true;
+    });
+  }, [filtered.sessions, checkFilter]);
+
+  const displayedFeedback = useMemo(() => {
+    if (checkFilter === "bad") return filtered.feedback.filter((f) => f.rating === "bad");
+    if (checkFilter === "all") return filtered.feedback;
+    return [];
+  }, [filtered.feedback, checkFilter]);
 
   const missingTables = data
     ? Object.entries(data.tablesReady)
@@ -582,7 +853,7 @@ export default function AdminDashboardPage() {
         return;
       }
       setProposal(null);
-      setCfgMsg("Applied live! Athletes receive the updated rules automatically.");
+      setCfgMsg("Applied live. Athletes receive the updated rules automatically.");
       await loadSnapshot();
     } finally {
       setCfgBusy(false);
@@ -635,130 +906,133 @@ export default function AdminDashboardPage() {
 
   if (authState !== "authenticated") {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-[#f7f7f4] px-4 text-[#141413]">
-        <div className="w-full max-w-sm rounded-xl border border-[#e6e4de] bg-white p-6">
-          <div className="flex items-center gap-2.5">
-            <FaultLineLogo size={32} variant="dark" />
+      <div className="flex min-h-screen flex-col items-center justify-center bg-[#f2f2f7] px-4 text-black">
+        <div className="ios-card w-full max-w-sm p-6">
+          <div className="flex items-center gap-3">
+            <FaultFitLogo size={38} variant="dark" />
             <div>
-              <p className="text-sm font-semibold tracking-tight text-[#141413]">
-                Fault Line Admin
+              <p className="font-rounded text-[17px] font-bold tracking-[-0.02em] text-black">
+                {BRAND.name} Admin
               </p>
-              <p className="flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.1em] text-[#8d8c86]">
-                <Lock className="h-2.5 w-2.5" />
-                Protected Dashboard
+              <p className="flex items-center gap-1 text-[12px] font-medium text-[#8e8e93]">
+                <Lock className="h-3 w-3" />
+                Protected dashboard
               </p>
             </div>
           </div>
 
-            {authState === "checking" && (
-              <p className="mt-6 text-xs text-[#686762]">Checking session...</p>
-            )}
+          {authState === "checking" && (
+            <p className="mt-6 text-[13px] text-[#6e6e73]">Checking session...</p>
+          )}
 
-            {authState === "unconfigured" && (
-              <div className="mt-5 space-y-3 text-xs leading-relaxed text-[#454440]">
-                <p>
-                  Set{" "}
-                  <code className="rounded bg-[#eeece6] px-1.5 py-0.5 font-mono">
-                    ADMIN_DASHBOARD_KEY
-                  </code>{" "}
-                  in your environment variables, then redeploy or restart to unlock this dashboard.
-                </p>
-                <Link
-                  href="/"
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-[#141413] hover:underline"
+          {authState === "unconfigured" && (
+            <div className="mt-5 space-y-3 text-[13px] leading-relaxed text-[#6e6e73]">
+              <p>
+                Set{" "}
+                <code className="rounded bg-[#f2f2f7] px-1.5 py-0.5 font-mono text-black">
+                  ADMIN_DASHBOARD_KEY
+                </code>{" "}
+                in your environment variables, then redeploy to unlock this dashboard.
+              </p>
+              <Link
+                href="/"
+                className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#ff0033]"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                Back to app
+              </Link>
+            </div>
+          )}
+
+          {authState === "locked" && (
+            <form onSubmit={handleUnlock} className="mt-5 space-y-3">
+              <div>
+                <label
+                  htmlFor="admin-password"
+                  className="mb-1.5 block text-[13px] font-medium text-[#6e6e73]"
                 >
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                  Back to app
-                </Link>
+                  Admin password
+                </label>
+                <div className="relative">
+                  <input
+                    id="admin-password"
+                    type={showPassword ? "text" : "password"}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Enter password"
+                    autoFocus
+                    className="w-full rounded-[14px] bg-[#f2f2f7] px-4 py-3 pr-11 text-[16px] text-black outline-none ring-2 ring-transparent transition placeholder:text-[#aeaeb2] focus:ring-[#ff0033]/35"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((p) => !p)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#8e8e93] hover:text-black"
+                  >
+                    {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+                  </button>
+                </div>
               </div>
-            )}
-
-            {authState === "locked" && (
-              <form onSubmit={handleUnlock} className="mt-5 space-y-3">
-                <div>
-                  <label
-                    htmlFor="admin-password"
-                    className="mb-1.5 block font-mono text-[10px] font-medium uppercase tracking-[0.1em] text-[#686762]"
-                  >
-                    Password
-                  </label>
-                  <div className="relative">
-                    <input
-                      id="admin-password"
-                      type={showPassword ? "text" : "password"}
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      autoFocus
-                      autoComplete="current-password"
-                      placeholder="Enter admin password"
-                      className="w-full rounded-lg border border-[#d6d3cb] bg-[#fafaf8] px-3.5 py-2.5 pr-10 text-sm outline-none transition focus:border-[#D20A2E] focus:bg-white"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword((p) => !p)}
-                      aria-label={showPassword ? "Hide password" : "Show password"}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#8d8c86] hover:text-[#141413]"
-                    >
-                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </button>
-                  </div>
-                </div>
-
-                {authError && (
-                  <p className="rounded-lg border border-[#D20A2E]/30 bg-[#D20A2E]/5 px-3 py-2 text-xs text-[#a80824]">
-                    {authError}
-                  </p>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={authBusy || !password.trim()}
-                  className="w-full rounded-lg bg-[#141413] px-4 py-2.5 text-xs font-semibold tracking-wide text-white transition hover:bg-[#D20A2E] disabled:opacity-60"
-                >
-                  {authBusy ? "Checking..." : "Unlock Dashboard"}
-                </button>
-
-                <div className="pt-2 text-center">
-                  <Link
-                    href="/"
-                    className="inline-flex items-center gap-1.5 text-[11px] text-[#686762] hover:text-[#141413]"
-                  >
-                    <ArrowLeft className="h-3 w-3" />
-                    Back to Fault Line
-                  </Link>
-                </div>
-              </form>
-            )}
+              {authError && (
+                <p className="rounded-[12px] bg-[#ff0033]/10 px-3 py-2 text-[13px] font-medium text-[#d9002b]">
+                  {authError}
+                </p>
+              )}
+              <button
+                type="submit"
+                disabled={authBusy}
+                className="ios-press h-11 w-full rounded-full bg-[#ff0033] text-[15px] font-semibold text-white disabled:opacity-60"
+              >
+                {authBusy ? "Unlocking..." : "Unlock Dashboard"}
+              </button>
+            </form>
+          )}
         </div>
       </div>
     );
   }
 
+  const tabs: Array<{ id: AdminTab; label: string; count?: number; icon: typeof Activity }> = [
+    { id: "overview", label: "Overview", icon: Activity },
+    {
+      id: "users",
+      label: "Users & Devices",
+      count: userRollup.list.length + userRollup.guestDevices.length,
+      icon: Users,
+    },
+    { id: "errors", label: "Errors", count: filtered.errors.length, icon: AlertTriangle },
+    {
+      id: "checks",
+      label: "Checks & Feedback",
+      count: filtered.sessions.length + filtered.feedback.length,
+      icon: CheckCircle2,
+    },
+    { id: "tuning", label: "AI Tuning", icon: Sliders },
+  ];
+
   return (
-    <div className="min-h-screen bg-[#f7f7f4] text-[#141413]">
-      <header className="sticky top-0 z-30 border-b border-[#e6e4de] bg-[#f7f7f4]/90 backdrop-blur-md">
-        <div className="mx-auto flex h-15 max-w-5xl items-center justify-between px-4 sm:px-6">
-          <div className="flex items-center gap-3">
+    <div className="min-h-screen bg-[#f2f2f7] text-black">
+      {/* Header */}
+      <header className="sticky top-0 z-30 border-b border-black/[0.06] bg-[#f2f2f7]/85 backdrop-blur-xl">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2.5">
             <Link
               href="/"
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#d6d3cb] bg-white px-3 text-xs font-medium text-[#141413] transition hover:border-[#141413]"
+              aria-label="Back to app"
+              className="ios-press flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white text-[#6e6e73] shadow-[0_1px_4px_rgba(0,0,0,0.06)] hover:text-black"
             >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              App
+              <ArrowLeft className="h-4 w-4" />
             </Link>
-            <div className="flex items-center gap-2">
-              <FaultLineLogo size={26} variant="dark" />
-              <span className="text-[15px] font-semibold tracking-tight text-[#141413]">
-                Fault Line
-              </span>
-              <span className="rounded-sm bg-[#141413] px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider text-white">
-                Admin
-              </span>
+            <FaultFitLogo size={28} variant="dark" />
+            <div className="min-w-0">
+              <p className="truncate font-rounded text-[15px] font-bold tracking-[-0.02em] text-black">
+                {BRAND.name} Admin
+              </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="hidden items-center gap-1.5 rounded-md border border-[#e6e4de] bg-white px-2.5 py-1 font-mono text-[10px] font-medium text-[#52514c] sm:inline-flex">
+            <span className="hidden items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11px] font-medium text-[#6e6e73] shadow-[0_1px_3px_rgba(0,0,0,0.04)] sm:inline-flex">
               <Database className="h-3 w-3" />
               {data?.storage === "supabase" ? "Supabase" : "Memory"}
             </span>
@@ -766,7 +1040,7 @@ export default function AdminDashboardPage() {
               type="button"
               onClick={loadSnapshot}
               disabled={loading}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#d6d3cb] bg-white px-3 text-xs font-medium text-[#141413] transition hover:border-[#141413] disabled:opacity-60"
+              className="ios-press inline-flex h-8 items-center gap-1.5 rounded-full bg-white px-3 text-[12px] font-semibold text-black shadow-[0_1px_3px_rgba(0,0,0,0.05)] disabled:opacity-50"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
               <span className="hidden sm:inline">Refresh</span>
@@ -774,7 +1048,8 @@ export default function AdminDashboardPage() {
             <button
               type="button"
               onClick={handleLock}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#d6d3cb] bg-white px-3 text-xs font-medium text-[#52514c] transition hover:border-[#D20A2E] hover:text-[#D20A2E]"
+              aria-label="Lock dashboard"
+              className="ios-press inline-flex h-8 items-center gap-1.5 rounded-full bg-black px-3 text-[12px] font-semibold text-white"
             >
               <LogOut className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Lock</span>
@@ -783,586 +1058,584 @@ export default function AdminDashboardPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
-        {data?.storage === "supabase" && missingTables.length > 0 && (
-          <div className="mb-6 rounded-xl border border-[#D20A2E]/30 bg-white px-4 py-3 text-xs leading-relaxed text-[#3d3c38]">
-            <strong className="text-[#D20A2E]">Tables pending setup:</strong>{" "}
-            <code className="font-mono">{missingTables.join(", ")}</code>. Run{" "}
-            <code className="rounded bg-[#eeece6] px-1.5 py-0.5 font-mono">
-              supabase/schema.sql
-            </code>{" "}
-            in Supabase SQL Editor.
+      <main className="mx-auto max-w-6xl space-y-5 px-4 pb-16 pt-5 sm:px-6">
+        {missingTables.length > 0 && (
+          <div className="rounded-[18px] bg-[#ff0033]/10 px-4 py-3 text-[13px] font-medium text-[#d9002b]">
+            Missing Supabase tables: {missingTables.join(", ")}
           </div>
         )}
 
-        {/* KPI Vitals Row */}
-        <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <div className="rounded-xl border border-[#e6e4de] bg-white p-5">
-            <div className="flex items-center justify-between text-[#686762]">
-              <span className="font-mono text-[10px] font-medium uppercase tracking-[0.1em]">
-                Clicks &amp; Events
-              </span>
-              <MousePointerClick className="h-4 w-4 text-[#141413]" />
-            </div>
-            <p className="mt-2 font-mono text-3xl font-semibold text-[#141413] tabular-nums">
-              {filtered.events.length}
-            </p>
-            <p className="mt-1 font-mono text-[10px] text-[#8d8c86]">
-              {stats.avgLoadMs !== null ? `Avg load ${stats.avgLoadMs} ms` : "No vitals yet"}
-            </p>
-          </div>
-
-          <div className="rounded-xl border border-[#e6e4de] bg-white p-5">
-            <div className="flex items-center justify-between text-[#686762]">
-              <span className="font-mono text-[10px] font-medium uppercase tracking-[0.1em]">
-                Users / Devices
-              </span>
-              <Users className="h-4 w-4 text-[#141413]" />
-            </div>
-            <p className="mt-2 font-mono text-3xl font-semibold text-[#141413] tabular-nums">
-              {userRollup.list.length}
-            </p>
-            <p className="mt-1 font-mono text-[10px] text-[#8d8c86]">
-              {userRollup.guestDevices.length} guest device(s)
-            </p>
-          </div>
-
-          <div className="rounded-xl border border-[#e6e4de] bg-white p-5">
-            <div className="flex items-center justify-between text-[#686762]">
-              <span className="font-mono text-[10px] font-medium uppercase tracking-[0.1em]">
-                Error Logs
-              </span>
-              <AlertTriangle
-                className={`h-4 w-4 ${filtered.errors.length > 0 ? "text-[#D20A2E]" : "text-[#141413]"}`}
-              />
-            </div>
-            <p
-              className={`mt-2 font-mono text-3xl font-semibold tabular-nums ${
-                filtered.errors.length > 0 ? "text-[#D20A2E]" : "text-[#141413]"
-              }`}
-            >
-              {filtered.errors.length}
-            </p>
-            <p className="mt-1 font-mono text-[10px] text-[#8d8c86]">
-              {filtered.sessions.length} sessions logged
-            </p>
-          </div>
-
-          <div className="rounded-xl border border-[#e6e4de] bg-white p-5">
-            <div className="flex items-center justify-between text-[#686762]">
-              <span className="font-mono text-[10px] font-medium uppercase tracking-[0.1em]">
-                Positive Rating
-              </span>
-              <Activity className="h-4 w-4 text-[#141413]" />
-            </div>
-            <p className="mt-2 font-mono text-3xl font-semibold text-[#141413] tabular-nums">
-              {stats.positiveRate !== null ? `${stats.positiveRate}%` : "—"}
-            </p>
-            <p className="mt-1 font-mono text-[10px] text-[#8d8c86]">
-              {filtered.feedback.length} total ratings
-            </p>
-          </div>
-        </section>
-
-        {/* Tab Bar + User/Device Filter */}
-        <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
-          <div className="no-scrollbar flex flex-nowrap gap-1.5 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
-            {(
-              [
-                { id: "analytics", label: "Analytics", icon: BarChart3 },
-                { id: "users", label: `Users (${userRollup.list.length})`, icon: Users },
-                { id: "errors", label: `Errors (${filtered.errors.length})`, icon: AlertTriangle },
-                { id: "sessions", label: `Sessions (${filtered.sessions.length})`, icon: CheckCircle2 },
-                { id: "feedback", label: `Feedback (${filtered.feedback.length})`, icon: ThumbsUp },
-                { id: "tuning", label: "Tuning (AI)", icon: Sliders },
-              ] as const
-            ).map(({ id, label, icon: Icon }) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setTab(id)}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-3 py-2 text-xs font-medium transition ${
-                  tab === id
-                    ? "border-[#141413] bg-[#141413] text-white"
-                    : "border-[#e6e4de] bg-white text-[#52514c] hover:border-[#141413] hover:text-[#141413]"
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                {label}
-              </button>
-            ))}
+        {/* Filter bar + Navigation Tabs */}
+        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+          <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5">
+            {tabs.map((item) => {
+              const Icon = item.icon;
+              const active = tab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setTab(item.id)}
+                  className={`ios-press inline-flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-2 text-[13px] font-semibold transition ${
+                    active
+                      ? "bg-black text-white"
+                      : "bg-white text-[#6e6e73] shadow-[0_1px_2px_rgba(0,0,0,0.04)] hover:text-black"
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  {item.label}
+                  {typeof item.count === "number" && (
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none tabular-nums ${
+                        active ? "bg-white/20 text-white" : "bg-[#f2f2f7] text-[#6e6e73]"
+                      }`}
+                    >
+                      {item.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
 
           <div className="flex items-center gap-2">
-            {tab !== "users" && tab !== "tuning" && (
-              <select
-                value={userFilter}
-                onChange={(e) => setUserFilter(e.target.value)}
-                className="h-8 rounded-lg border border-[#d6d3cb] bg-white px-2.5 text-xs outline-none focus:border-[#D20A2E]"
-              >
-                <option value="all">All users &amp; guests</option>
-                <option value="guests">Guests only</option>
-                {userRollup.list.map((u) => (
-                  <option key={u.username} value={u.username}>
-                    User: @{u.displayName}
-                  </option>
-                ))}
-                {userRollup.guestDevices.slice(0, 15).map((d) => (
-                  <option key={d.deviceId} value={`dev:${d.deviceId}`}>
-                    Guest: {d.deviceId.slice(-6)} ({d.deviceType})
-                  </option>
-                ))}
-              </select>
-            )}
-            {tab === "feedback" && filtered.feedback.some((f) => f.rating === "bad") && (
+            <select
+              value={userFilter}
+              onChange={(e) => setUserFilter(e.target.value)}
+              aria-label="Filter by tester or device"
+              className="h-9 rounded-full bg-white px-3.5 text-[13px] font-medium text-black shadow-[0_1px_2px_rgba(0,0,0,0.05)] outline-none"
+            >
+              <option value="all">All testers &amp; devices</option>
+              <option value="accounts">Signed-in accounts only</option>
+              <option value="guests">Guests only</option>
+              {userRollup.list.map((u) => (
+                <option key={u.username} value={u.username}>
+                  @{u.username}
+                </option>
+              ))}
+              {userRollup.guestDevices.map((d) => (
+                <option key={d.deviceId} value={`dev:${d.deviceId}`}>
+                  guest:{d.deviceId.slice(-6)} ({d.deviceType})
+                </option>
+              ))}
+            </select>
+            {userFilter !== "all" && (
               <button
                 type="button"
-                onClick={copyBadNotes}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#d6d3cb] bg-white px-3 text-xs font-medium text-[#141413] hover:border-[#141413]"
+                onClick={() => setUserFilter("all")}
+                className="text-[12px] font-semibold text-[#ff0033]"
               >
-                {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                {copied ? "Copied!" : "Copy bad notes"}
+                Clear
               </button>
             )}
           </div>
         </div>
 
-        {/* Tab Content */}
-        <section className="mt-5">
-          {tab === "analytics" && (
-            <div className="space-y-5">
-              {/* Focused on Device Info, User vs Guest Split, and Web Vitals (Event Breakdown & Top Stations removed) */}
-              <div className="grid gap-4 md:grid-cols-3">
-                <div className="rounded-xl border border-[#e6e4de] bg-white p-5">
-                  <div className="flex items-center justify-between text-[#686762]">
-                    <h2 className="font-mono text-[10px] font-medium uppercase tracking-[0.1em]">
-                      Devices &amp; Browsers
-                    </h2>
-                    <Smartphone className="h-3.5 w-3.5 text-[#D20A2E]" />
-                  </div>
-                  <ul className="mt-3 space-y-2.5 text-xs">
-                    {stats.devices.length === 0 ? (
-                      <li className="text-[#8d8c86]">No devices tracked yet.</li>
-                    ) : (
-                      stats.devices.slice(0, 8).map(([device, count]) => (
-                        <li key={device} className="space-y-1">
-                          <div className="flex items-center justify-between">
-                            <span className="font-medium text-[#141413]">{device}</span>
-                            <span className="font-mono text-[#686762]">{count}</span>
-                          </div>
-                          <div className="h-1.5 overflow-hidden rounded-full bg-[#eeece6]">
-                            <div
-                              className="h-full rounded-full bg-[#141413]"
-                              style={{
-                                width: `${Math.min(
-                                  100,
-                                  (count / (stats.devices[0]?.[1] || 1)) * 100,
-                                )}%`,
-                              }}
-                            />
-                          </div>
-                        </li>
-                      ))
-                    )}
-                  </ul>
-                </div>
-
-                <div className="rounded-xl border border-[#e6e4de] bg-white p-5">
-                  <div className="flex items-center justify-between text-[#686762]">
-                    <h2 className="font-mono text-[10px] font-medium uppercase tracking-[0.1em]">
-                      User vs Guest Activity
-                    </h2>
-                    <Users className="h-3.5 w-3.5 text-[#141413]" />
-                  </div>
-                  {(() => {
-                    const total = Math.max(1, stats.signedInEvents + stats.guestEvents);
-                    const signedPct = Math.round((stats.signedInEvents / total) * 100);
-                    return (
-                      <div className="mt-4 space-y-3">
-                        <div className="flex h-2.5 overflow-hidden rounded-full bg-[#eeece6]">
-                          <div
-                            className="h-full bg-[#D20A2E] transition-all"
-                            style={{ width: `${signedPct}%` }}
-                          />
-                        </div>
-                        <div className="grid grid-cols-2 gap-3 text-xs">
-                          <div className="rounded-lg border border-[#e6e4de] bg-[#fafaf8] p-3">
-                            <p className="font-mono text-[10px] uppercase text-[#686762]">
-                              Signed-in
-                            </p>
-                            <p className="mt-1 font-mono text-lg font-semibold text-[#141413]">
-                              {stats.signedInEvents}
-                            </p>
-                            <p className="font-mono text-[10px] text-[#D20A2E]">
-                              {userRollup.list.length} account(s)
-                            </p>
-                          </div>
-                          <div className="rounded-lg border border-dashed border-[#d6d3cb] bg-[#fafaf8] p-3">
-                            <p className="font-mono text-[10px] uppercase text-[#686762]">
-                              Guests
-                            </p>
-                            <p className="mt-1 font-mono text-lg font-semibold text-[#141413]">
-                              {stats.guestEvents}
-                            </p>
-                            <p className="font-mono text-[10px] text-[#8d8c86]">
-                              {userRollup.guestDevices.length} device(s)
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })()}
-                </div>
-
-                <div className="rounded-xl border border-[#e6e4de] bg-white p-5">
-                  <div className="flex items-center justify-between text-[#686762]">
-                    <h2 className="font-mono text-[10px] font-medium uppercase tracking-[0.1em]">
-                      Page Vitals
-                    </h2>
-                    <Monitor className="h-3.5 w-3.5 text-[#141413]" />
-                  </div>
-                  <dl className="mt-3 space-y-2.5 text-xs">
-                    <div className="flex items-center justify-between border-b border-[#f0efe9] pb-2">
-                      <dt className="text-[#686762]">Avg Total Load</dt>
-                      <dd className="font-mono font-semibold text-[#141413]">
-                        {stats.avgLoadMs !== null ? `${stats.avgLoadMs} ms` : "—"}
-                      </dd>
-                    </div>
-                    <div className="flex items-center justify-between border-b border-[#f0efe9] pb-2">
-                      <dt className="text-[#686762]">Avg Server (TTFB)</dt>
-                      <dd className="font-mono font-semibold text-[#141413]">
-                        {stats.avgTtfbMs !== null ? `${stats.avgTtfbMs} ms` : "—"}
-                      </dd>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <dt className="text-[#686762]">Avg DOM Ready</dt>
-                      <dd className="font-mono font-semibold text-[#141413]">
-                        {stats.avgDomMs !== null ? `${stats.avgDomMs} ms` : "—"}
-                      </dd>
-                    </div>
-                  </dl>
-                </div>
+        {/* OVERVIEW TAB */}
+        {tab === "overview" && (
+          <div className="space-y-4">
+            {/* 4 Testing KPIs */}
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <div className="ios-card p-5">
+                <p className="text-[12px] font-medium text-[#6e6e73]">Setup Completion</p>
+                <p className="font-rounded mt-1 text-[32px] font-bold tracking-[-0.03em] text-black tabular-nums">
+                  {metrics.setupPct !== null ? `${metrics.setupPct}%` : "—"}
+                </p>
+                <p className="mt-1 text-[12px] text-[#8e8e93]">
+                  {metrics.setupDone} finished / {metrics.setupStarted} started
+                </p>
               </div>
 
-              <div className="rounded-xl border border-[#e6e4de] bg-white p-5">
-                <h2 className="font-mono text-[10px] font-medium uppercase tracking-[0.1em] text-[#686762]">
-                  Recent Events &amp; Device Info
-                </h2>
-                <div className="mt-3 max-h-96 divide-y divide-[#f0efe9] overflow-y-auto">
-                  {filtered.events.length === 0 ? (
-                    <p className="py-4 text-xs text-[#8d8c86]">No matching events yet.</p>
-                  ) : (
-                    filtered.events.slice(0, 60).map((evt) => {
-                      const devDir = evt.device_id ? deviceDirectory.get(evt.device_id) : null;
-                      const devText = formatDeviceMeta(
-                        evt.properties?.deviceInfo,
-                        devDir?.summary ?? evt.device_type,
-                      );
-                      return (
-                        <div
-                          key={evt.id}
-                          className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
-                        >
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span
-                              className={`rounded-md px-2 py-0.5 font-mono text-[10px] font-medium ${getActorBadgeClass(evt.username)}`}
-                            >
-                              {actorLabel(evt.username, evt.device_id)}
-                            </span>
-                            <span className="rounded-sm bg-[#eeece6] px-2 py-0.5 font-mono text-[10px] font-medium text-[#141413]">
-                              {evt.event_name}
-                            </span>
-                            {evt.station_id && (
-                              <span className="text-[#52514c]">{evt.station_id}</span>
-                            )}
-                            <span className="font-mono text-[10px] text-[#8d8c86]">
-                              {devText}
-                              {evt.device_id ? ` · #${evt.device_id.slice(-6)}` : ""}
-                            </span>
-                            {evt.event_name === "page_vitals" && (
-                              <span className="font-mono text-[10px] font-medium text-[#D20A2E]">
-                                {String(evt.properties?.loadMs ?? "?")}ms
-                              </span>
-                            )}
-                          </div>
-                          <span className="font-mono text-[10px] text-[#8d8c86]">
-                            {new Date(evt.created_at).toLocaleTimeString()}
-                          </span>
-                        </div>
-                      );
-                    })
+              <div className="ios-card p-5">
+                <p className="text-[12px] font-medium text-[#6e6e73]">Checks Run</p>
+                <p className="font-rounded mt-1 text-[32px] font-bold tracking-[-0.03em] text-black tabular-nums">
+                  {filtered.sessions.length}
+                </p>
+                <p className="mt-1 text-[12px] text-[#8e8e93]">
+                  {metrics.uploadChecks} upload · {metrics.cameraChecks} live
+                  {metrics.zeroRepChecks > 0 && (
+                    <span className="ml-1 font-semibold text-[#ff0033]">
+                      · {metrics.zeroRepChecks} zero-rep
+                    </span>
+                  )}
+                </p>
+              </div>
+
+              <div className="ios-card p-5">
+                <p className="text-[12px] font-medium text-[#6e6e73]">Accuracy Rating</p>
+                <p
+                  className={`font-rounded mt-1 text-[32px] font-bold tracking-[-0.03em] tabular-nums ${
+                    metrics.accuracyPct === null
+                      ? "text-black"
+                      : metrics.accuracyPct >= 80
+                        ? "text-[#1b7f36]"
+                        : "text-[#ff0033]"
+                  }`}
+                >
+                  {metrics.accuracyPct !== null ? `${metrics.accuracyPct}%` : "—"}
+                </p>
+                <p className="mt-1 text-[12px] text-[#8e8e93]">
+                  {metrics.goodFb} good ·{" "}
+                  <span className={metrics.badFb > 0 ? "font-semibold text-[#ff0033]" : ""}>
+                    {metrics.badFb} bad
+                  </span>
+                </p>
+              </div>
+
+              <div className="ios-card p-5">
+                <p className="text-[12px] font-medium text-[#6e6e73]">Day-2+ Return</p>
+                <p className="font-rounded mt-1 text-[32px] font-bold tracking-[-0.03em] text-black tabular-nums">
+                  {metrics.retentionPct !== null ? `${metrics.retentionPct}%` : "—"}
+                </p>
+                <p className="mt-1 text-[12px] text-[#8e8e93]">
+                  {metrics.returningActors} of {metrics.totalActors} active testers
+                </p>
+              </div>
+            </div>
+
+            {/* Reliability strip: PWA vs Browser, Speed, Errors */}
+            <div className="grid gap-3 md:grid-cols-3">
+              <div className="ios-card p-5">
+                <div className="flex items-center justify-between">
+                  <p className="text-[13px] font-semibold text-black">PWA vs Browser</p>
+                  <Smartphone className="h-4 w-4 text-[#8e8e93]" />
+                </div>
+                <div className="mt-3 space-y-2 text-[13px]">
+                  {(["PWA", "Browser"] as const).map((m) => (
+                    <div key={m} className="flex items-center justify-between rounded-[12px] bg-[#f2f2f7] px-3 py-2">
+                      <span className="font-semibold text-black">{m === "PWA" ? "Home Screen" : "Browser"}</span>
+                      <span className="tabular-nums text-[#6e6e73]">
+                        {metrics.modeStats[m].devices.size} dev · {metrics.modeStats[m].sessions} sets ·{" "}
+                        <span className={metrics.modeStats[m].errors > 0 ? "font-semibold text-[#ff0033]" : ""}>
+                          {metrics.modeStats[m].errors} err
+                        </span>
+                      </span>
+                    </div>
+                  ))}
+                  {metrics.modeStats.Unknown.sessions + metrics.modeStats.Unknown.errors > 0 && (
+                    <p className="text-[11px] text-[#8e8e93]">
+                      +{metrics.modeStats.Unknown.sessions} older sets / {metrics.modeStats.Unknown.errors} errors before mode tracking
+                    </p>
                   )}
                 </div>
               </div>
-            </div>
-          )}
 
-          {tab === "users" && (
-            <div className="space-y-5">
-              <div className="overflow-x-auto rounded-xl border border-[#e6e4de] bg-white">
-                <div className="border-b border-[#f0efe9] px-5 py-3">
-                  <h2 className="font-mono text-[10px] font-medium uppercase tracking-[0.1em] text-[#686762]">
-                    Registered Accounts ({userRollup.list.length})
-                  </h2>
+              <div className="ios-card p-5">
+                <div className="flex items-center justify-between">
+                  <p className="text-[13px] font-semibold text-black">Page Load Speed</p>
+                  <Monitor className="h-4 w-4 text-[#8e8e93]" />
                 </div>
-                {userRollup.list.length === 0 ? (
-                  <div className="p-8 text-center text-xs text-[#8d8c86]">
-                    No registered athletes yet. Users can sign up directly from the app header.
+                <div className="mt-3 grid grid-cols-3 gap-2">
+                  <div className="rounded-[12px] bg-[#f2f2f7] p-2.5 text-center">
+                    <p className="text-[11px] text-[#8e8e93]">TTFB</p>
+                    <p className="font-rounded mt-0.5 text-[16px] font-bold tabular-nums text-black">
+                      {metrics.avgTtfbMs ? `${metrics.avgTtfbMs}ms` : "—"}
+                    </p>
                   </div>
-                ) : (
-                  <table className="w-full min-w-[680px] border-collapse text-left text-xs">
+                  <div className="rounded-[12px] bg-[#f2f2f7] p-2.5 text-center">
+                    <p className="text-[11px] text-[#8e8e93]">DOM</p>
+                    <p className="font-rounded mt-0.5 text-[16px] font-bold tabular-nums text-black">
+                      {metrics.avgDomMs ? `${metrics.avgDomMs}ms` : "—"}
+                    </p>
+                  </div>
+                  <div className="rounded-[12px] bg-[#f2f2f7] p-2.5 text-center">
+                    <p className="text-[11px] text-[#8e8e93]">Load</p>
+                    <p className="font-rounded mt-0.5 text-[16px] font-bold tabular-nums text-black">
+                      {metrics.avgLoadMs ? `${metrics.avgLoadMs}ms` : "—"}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="ios-card p-5">
+                <div className="flex items-center justify-between">
+                  <p className="text-[13px] font-semibold text-black">Errors &amp; Alerts</p>
+                  <AlertTriangle
+                    className={`h-4 w-4 ${metrics.criticalCount > 0 ? "text-[#ff0033]" : "text-[#8e8e93]"}`}
+                  />
+                </div>
+                <p className="font-rounded mt-2 text-[28px] font-bold tabular-nums text-black">
+                  {filtered.errors.length}
+                </p>
+                <p className="text-[12px] text-[#8e8e93]">
+                  {metrics.criticalCount} errors · {metrics.warningCount} warnings
+                </p>
+                {metrics.errorCodes.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setTab("errors")}
+                    className="mt-2.5 text-[12px] font-semibold text-[#ff0033]"
+                  >
+                    Top: {metrics.errorCodes[0][0]} ({metrics.errorCodes[0][1]}) →
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Station Health Table */}
+            <div className="ios-card overflow-hidden">
+              <div className="flex items-center justify-between border-b border-black/[0.06] px-5 py-3.5">
+                <h2 className="text-[15px] font-semibold text-black">Station Test Health</h2>
+                <span className="text-[12px] text-[#8e8e93]">
+                  {activeConfig ? `Rules v${activeConfig.version}` : "Default rules"}
+                </span>
+              </div>
+              {metrics.stations.length === 0 ? (
+                <p className="px-5 py-8 text-center text-[13px] text-[#8e8e93]">
+                  No station checks recorded yet.
+                </p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-[13px]">
                     <thead>
-                      <tr className="border-b border-[#e6e4de] bg-[#fafaf8] font-mono text-[10px] uppercase tracking-[0.08em] text-[#686762]">
-                        <th className="px-4 py-3">User</th>
-                        <th className="px-3 py-3">Email</th>
-                        <th className="px-3 py-3">Devices</th>
-                        <th className="px-3 py-3">Sets</th>
-                        <th className="px-3 py-3">FB</th>
-                        <th className="px-3 py-3">Errors</th>
-                        <th className="px-4 py-3 text-right">Action</th>
+                      <tr className="border-b border-black/[0.05] bg-[#f9f9fb] text-[11px] font-semibold uppercase tracking-[0.04em] text-[#8e8e93]">
+                        <th className="px-5 py-2.5">Station</th>
+                        <th className="px-4 py-2.5">Type</th>
+                        <th className="px-4 py-2.5 text-right">Sets</th>
+                        <th className="px-4 py-2.5 text-right">Clean %</th>
+                        <th className="px-4 py-2.5 text-right">0-Rep</th>
+                        <th className="px-5 py-2.5 text-right">Ratings</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#f0efe9]">
-                      {userRollup.list.map((u) => {
-                        const devDetails = Array.from(u.deviceIds)
-                          .map((id) => {
-                            const d = deviceDirectory.get(id);
-                            return d ? `${d.summary} (#${id.slice(-6)})` : `#${id.slice(-6)}`;
-                          })
-                          .slice(0, 3);
+                    <tbody className="divide-y divide-black/[0.05]">
+                      {metrics.stations.map((st) => {
+                        const cleanPct =
+                          st.isPenalty && st.totalReps > 0
+                            ? Math.round((st.cleanReps / st.totalReps) * 100)
+                            : null;
                         return (
-                          <tr key={u.username}>
+                          <tr key={st.stationId}>
+                            <td className="px-5 py-3 font-semibold text-black">{st.stationName}</td>
                             <td className="px-4 py-3">
                               <span
-                                className={`inline-block rounded-md px-2 py-0.5 font-mono text-[11px] font-medium ${getActorBadgeClass(u.username)}`}
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                  st.isPenalty
+                                    ? "bg-[#ff0033]/10 text-[#d9002b]"
+                                    : "bg-[#f2f2f7] text-[#6e6e73]"
+                                }`}
                               >
-                                @{u.displayName}
+                                {st.isPenalty ? "Penalty Check" : "Form Tips"}
                               </span>
                             </td>
-                            <td className="px-3 py-3 font-mono text-[11px] text-[#686762]">
-                              {u.email}
+                            <td className="px-4 py-3 text-right tabular-nums text-black">{st.sets}</td>
+                            <td className="px-4 py-3 text-right tabular-nums text-black">
+                              {cleanPct !== null ? `${cleanPct}%` : "—"}
                             </td>
-                            <td className="px-3 py-3 font-mono text-[10px] text-[#52514c]">
-                              {devDetails.length > 0
-                                ? devDetails.join(" · ")
-                                : u.devices.size > 0
-                                  ? Array.from(u.devices).join(", ")
-                                  : "—"}
+                            <td className="px-4 py-3 text-right tabular-nums">
+                              {st.isPenalty ? (
+                                <span className={st.zeroReps > 0 ? "font-bold text-[#ff0033]" : "text-[#8e8e93]"}>
+                                  {st.zeroReps}
+                                </span>
+                              ) : (
+                                <span className="text-[#c7c7cc]">—</span>
+                              )}
                             </td>
-                            <td className="px-3 py-3 font-mono">{u.sessions}</td>
-                            <td className="px-3 py-3 font-mono">{u.feedback}</td>
-                            <td
-                              className={`px-3 py-3 font-mono ${u.errors > 0 ? "text-[#D20A2E] font-medium" : ""}`}
-                            >
-                              {u.errors}
-                            </td>
-                            <td className="px-4 py-3 text-right">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setUserFilter(u.username);
-                                  setTab("sessions");
-                                }}
-                                className="rounded-md border border-[#d6d3cb] bg-white px-2.5 py-1 font-mono text-[10px] hover:border-[#141413]"
-                              >
-                                View logs
-                              </button>
+                            <td className="px-5 py-3 text-right tabular-nums">
+                              <span className="text-[#1b7f36]">{st.goodFb}</span>
+                              <span className="mx-1 text-[#c7c7cc]">/</span>
+                              <span className={st.badFb > 0 ? "font-semibold text-[#ff0033]" : "text-[#8e8e93]"}>
+                                {st.badFb}
+                              </span>
                             </td>
                           </tr>
                         );
                       })}
                     </tbody>
                   </table>
-                )}
-              </div>
-
-              {/* Guest Devices Directory */}
-              <div className="overflow-x-auto rounded-xl border border-[#e6e4de] bg-white">
-                <div className="border-b border-[#f0efe9] px-5 py-3">
-                  <h2 className="font-mono text-[10px] font-medium uppercase tracking-[0.1em] text-[#686762]">
-                    Guest Devices ({userRollup.guestDevices.length})
-                  </h2>
                 </div>
-                {userRollup.guestDevices.length === 0 ? (
-                  <div className="p-6 text-center text-xs text-[#8d8c86]">
-                    No anonymous guest devices tracked yet.
-                  </div>
-                ) : (
-                  <table className="w-full min-w-[600px] border-collapse text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-[#e6e4de] bg-[#fafaf8] font-mono text-[10px] uppercase tracking-[0.08em] text-[#686762]">
-                        <th className="px-4 py-3">Device ID</th>
-                        <th className="px-3 py-3">Device Info</th>
-                        <th className="px-3 py-3">Events</th>
-                        <th className="px-3 py-3">Sets</th>
-                        <th className="px-3 py-3">Last Seen</th>
-                        <th className="px-4 py-3 text-right">Action</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#f0efe9]">
-                      {userRollup.guestDevices.slice(0, 25).map((d) => (
-                        <tr key={d.deviceId}>
-                          <td className="px-4 py-3">
-                            <span
-                              className={`inline-block rounded-md px-2 py-0.5 font-mono text-[10px] ${getActorBadgeClass(null)}`}
-                            >
-                              guest:{d.deviceId.slice(-6)}
-                            </span>
-                          </td>
-                          <td className="px-3 py-3 font-mono text-[11px] text-[#52514c]">
-                            {d.summary}
-                            {d.timezone ? ` · ${d.timezone}` : ""}
-                          </td>
-                          <td className="px-3 py-3 font-mono">{d.events}</td>
-                          <td className="px-3 py-3 font-mono">{d.sessions}</td>
-                          <td className="px-3 py-3 font-mono text-[10px] text-[#8d8c86]">
-                            {new Date(d.lastSeen).toLocaleString()}
-                          </td>
-                          <td className="px-4 py-3 text-right">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setUserFilter(`dev:${d.deviceId}`);
-                                setTab("analytics");
-                              }}
-                              className="rounded-md border border-[#d6d3cb] bg-white px-2.5 py-1 font-mono text-[10px] hover:border-[#141413]"
-                            >
-                              Filter
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-              </div>
-            </div>
-          )}
-
-          {tab === "errors" && (
-            <div className="space-y-3">
-              {filtered.errors.length === 0 ? (
-                <div className="rounded-xl border border-[#e6e4de] bg-white p-8 text-center text-xs text-[#8d8c86]">
-                  No errors logged yet.
-                </div>
-              ) : (
-                filtered.errors.map((err) => {
-                  const devDir = err.device_id ? deviceDirectory.get(err.device_id) : null;
-                  const devText = formatDeviceMeta(
-                    err.context?.deviceInfo,
-                    devDir?.summary ?? (typeof err.context?.deviceType === "string" ? err.context.deviceType : null),
-                  );
-                  return (
-                    <article
-                      key={err.id}
-                      className="rounded-xl border border-[#e6e4de] bg-white p-4 sm:p-5"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="rounded-sm bg-[#D20A2E] px-2.5 py-0.5 font-mono text-[10px] font-medium text-white">
-                            {err.error_code || "ERROR"}
-                          </span>
-                          <span className="rounded-sm bg-[#eeece6] px-2.5 py-0.5 font-mono text-[10px] text-[#52514c]">
-                            {err.source}
-                          </span>
-                          <span
-                            className={`rounded-md px-2 py-0.5 font-mono text-[10px] font-medium ${getActorBadgeClass(err.username)}`}
-                          >
-                            {actorLabel(err.username, err.device_id)}
-                          </span>
-                          <span className="font-mono text-[10px] text-[#8d8c86]">
-                            {devText}
-                            {err.device_id ? ` · #${err.device_id.slice(-6)}` : ""}
-                          </span>
-                        </div>
-                        <span className="font-mono text-[11px] text-[#8d8c86]">
-                          {new Date(err.created_at).toLocaleString()}
-                        </span>
-                      </div>
-                      <p className="mt-2 text-sm font-medium text-[#141413]">{err.message}</p>
-                      {Object.keys(err.context ?? {}).length > 0 && (
-                        <pre className="mt-3 overflow-x-auto rounded-lg border border-[#f0efe9] bg-[#fafaf8] p-3 font-mono text-[11px] text-[#52514c]">
-                          {JSON.stringify(err.context, null, 2)}
-                        </pre>
-                      )}
-                    </article>
-                  );
-                })
               )}
             </div>
-          )}
 
-          {tab === "sessions" && (
-            <div className="space-y-3">
-              {filtered.sessions.length === 0 ? (
-                <div className="rounded-xl border border-[#e6e4de] bg-white p-8 text-center text-xs text-[#8d8c86]">
-                  No analyzed sessions saved yet.
-                </div>
-              ) : (
-                filtered.sessions.map((s) => {
-                  const devDir = s.device_id ? deviceDirectory.get(s.device_id) : null;
-                  const devText = devDir?.summary ?? s.device_type ?? "Unknown device";
-                  return (
-                    <article
-                      key={s.id}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#e6e4de] bg-white p-4"
+            {/* Selected Goals (from new setup flow) */}
+            {Object.keys(metrics.goalCounts).length > 0 && (
+              <div className="ios-card px-5 py-4">
+                <p className="text-[13px] font-semibold text-black">Athlete Goals (from Setup)</p>
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  {Object.entries(metrics.goalCounts).map(([g, count]) => (
+                    <span
+                      key={g}
+                      className="rounded-full bg-[#f2f2f7] px-3 py-1 text-[12px] font-semibold text-black"
                     >
-                      <div>
+                      {g === "time"
+                        ? "Improve time"
+                        : g === "form"
+                          ? "Form corrections"
+                          : "Overall training"}
+                      : <span className="tabular-nums text-[#ff0033]">{count}</span>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* USERS & DEVICES TAB */}
+        {tab === "users" && (
+          <div className="space-y-4">
+            <div className="ios-card overflow-hidden">
+              <div className="flex items-center justify-between border-b border-black/[0.06] px-5 py-3.5">
+                <h2 className="text-[15px] font-semibold text-black">
+                  Signed-In Accounts ({userRollup.list.length})
+                </h2>
+              </div>
+              {userRollup.list.length === 0 ? (
+                <p className="px-5 py-8 text-center text-[13px] text-[#8e8e93]">
+                  No signed-in accounts yet.
+                </p>
+              ) : (
+                <div className="divide-y divide-black/[0.05]">
+                  {userRollup.list.map((u) => (
+                    <div
+                      key={u.username}
+                      className="flex flex-wrap items-center justify-between gap-3 px-5 py-4"
+                    >
+                      <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <p className="text-sm font-semibold text-[#141413]">
-                            {s.station_name}
-                          </p>
-                          <span
-                            className={`rounded-md px-2 py-0.5 font-mono text-[10px] font-medium ${getActorBadgeClass(s.username)}`}
-                          >
-                            {actorLabel(s.username, s.device_id)}
-                          </span>
+                          <ActorChip username={u.username} />
+                          <span className="truncate text-[13px] text-[#6e6e73]">{u.email}</span>
+                          {Array.from(u.modes).map((m) => (
+                            <ModeBadge key={m} mode={m} />
+                          ))}
+                          {u.activeDays.size >= 2 && (
+                            <span className="rounded-full bg-[#34c759]/12 px-2 py-0.5 text-[10px] font-semibold text-[#1b7f36]">
+                              {u.activeDays.size}d returning
+                            </span>
+                          )}
                         </div>
-                        <p className="mt-1 font-mono text-[10px] text-[#8d8c86]">
-                          {s.source} · {s.duration_sec}s · {devText}
-                          {s.device_id ? ` · #${s.device_id.slice(-6)}` : ""} ·{" "}
-                          {new Date(s.created_at).toLocaleString()}
+                        <p className="mt-1 text-[12px] text-[#8e8e93]">
+                          {u.deviceIds.size} device{u.deviceIds.size === 1 ? "" : "s"} ·{" "}
+                          {u.sessions} sets · {u.feedback} ratings
+                          {u.badFeedback > 0 ? ` (${u.badFeedback} bad)` : ""} ·{" "}
+                          <span className={u.errors > 0 ? "font-semibold text-[#ff0033]" : ""}>
+                            {u.errors} errors
+                          </span>
+                          {u.lastSeen ? ` · active ${timeAgo(u.lastSeen)}` : ""}
                         </p>
                       </div>
-                      <span
-                        className={`rounded-md px-3 py-1 font-mono text-xs font-medium ${
-                          s.estimated_penalty_sec > 0
-                            ? "bg-[#D20A2E]/10 text-[#a80824]"
-                            : "bg-[#eeece6] text-[#141413]"
-                        }`}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUserFilter(u.username);
+                          setTab("checks");
+                        }}
+                        className="ios-press rounded-full bg-[#f2f2f7] px-3.5 py-1.5 text-[12px] font-semibold text-black"
                       >
-                        {s.total_reps > 0
-                          ? `${s.clean_reps} clean / ${s.risk_reps} check`
-                          : "Efficiency check"}
-                      </span>
-                    </article>
-                  );
-                })
+                        Inspect
+                      </button>
+                    </div>
+                  ))}
+                </div>
               )}
             </div>
-          )}
 
-          {tab === "feedback" && (
-            <div className="space-y-3">
-              {filtered.feedback.length === 0 ? (
-                <div className="rounded-xl border border-[#e6e4de] bg-white p-8 text-center text-xs text-[#8d8c86]">
-                  No ratings yet.
-                </div>
+            <div className="ios-card overflow-hidden">
+              <div className="flex items-center justify-between border-b border-black/[0.06] px-5 py-3.5">
+                <h2 className="text-[15px] font-semibold text-black">
+                  Guest Devices ({userRollup.guestDevices.length})
+                </h2>
+              </div>
+              {userRollup.guestDevices.length === 0 ? (
+                <p className="px-5 py-8 text-center text-[13px] text-[#8e8e93]">
+                  No guest devices recorded.
+                </p>
               ) : (
-                filtered.feedback.map((f) => {
+                <div className="divide-y divide-black/[0.05]">
+                  {userRollup.guestDevices.map((d) => (
+                    <div
+                      key={d.deviceId}
+                      className="flex flex-wrap items-center justify-between gap-3 px-5 py-4"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <ActorChip deviceId={d.deviceId} />
+                          <span className="text-[13px] font-medium text-black">{d.summary}</span>
+                          {Array.from(d.modes).map((m) => (
+                            <ModeBadge key={m} mode={m} />
+                          ))}
+                          {d.activeDays.size >= 2 && (
+                            <span className="rounded-full bg-[#34c759]/12 px-2 py-0.5 text-[10px] font-semibold text-[#1b7f36]">
+                              {d.activeDays.size}d returning
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-1 text-[12px] text-[#8e8e93]">
+                          {d.sessions} sets · {d.feedback} ratings ·{" "}
+                          <span className={d.errors > 0 ? "font-semibold text-[#ff0033]" : ""}>
+                            {d.errors} errors
+                          </span>
+                          {d.timezone ? ` · ${d.timezone}` : ""} · last seen {timeAgo(d.lastSeen)}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUserFilter(`dev:${d.deviceId}`);
+                          setTab("errors");
+                        }}
+                        className="ios-press rounded-full bg-[#f2f2f7] px-3.5 py-1.5 text-[12px] font-semibold text-black"
+                      >
+                        Inspect
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ERRORS TAB */}
+        {tab === "errors" && (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  ["all", "All"],
+                  ["error", "Errors"],
+                  ["warning", "Warnings"],
+                  ["pwa", "Home Screen (PWA)"],
+                  ["browser", "Browser"],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setErrorFilter(id)}
+                  className={`ios-press rounded-full px-3 py-1.5 text-[12px] font-semibold ${
+                    errorFilter === id
+                      ? "bg-[#ff0033] text-white"
+                      : "bg-white text-[#6e6e73] shadow-[0_1px_2px_rgba(0,0,0,0.04)]"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {metrics.errorCodes.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {metrics.errorCodes.map(([code, count]) => (
+                  <span
+                    key={code}
+                    className="rounded-full bg-white px-3 py-1 font-mono text-[11px] font-medium text-black shadow-[0_1px_2px_rgba(0,0,0,0.04)]"
+                  >
+                    {code}: <span className="font-bold text-[#ff0033]">{count}</span>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {displayedErrors.length === 0 ? (
+              <div className="ios-card p-10 text-center text-[13px] text-[#8e8e93]">
+                No matching errors logged.
+              </div>
+            ) : (
+              displayedErrors.map((err) => {
+                const mode = resolveDisplayMode(err.context?.deviceInfo, null);
+                const devDir = err.device_id ? deviceDirectory.get(err.device_id) : null;
+                const devSummary = formatDeviceSummary(err.context?.deviceInfo, devDir?.summary);
+                const hasCtx = Object.keys(err.context ?? {}).length > 0;
+                return (
+                  <article key={err.id} className="ios-card p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                            err.severity === "warning"
+                              ? "bg-[#ff9f0a]/15 text-[#9a5b00]"
+                              : "bg-[#ff0033]/12 text-[#d9002b]"
+                          }`}
+                        >
+                          {err.error_code || err.severity}
+                        </span>
+                        <ActorChip username={err.username} deviceId={err.device_id} />
+                        <ModeBadge mode={mode} />
+                      </div>
+                      <span className="text-[11px] text-[#8e8e93]">
+                        {new Date(err.created_at).toLocaleString()}
+                      </span>
+                    </div>
+
+                    <p className="mt-2 text-[14px] font-medium text-black">{err.message}</p>
+                    <p className="mt-1 text-[12px] text-[#8e8e93]">{devSummary}</p>
+
+                    {hasCtx && (
+                      <details className="mt-2.5">
+                        <summary className="inline-flex cursor-pointer items-center gap-1 text-[12px] font-medium text-[#6e6e73] hover:text-black">
+                          <ChevronDown className="h-3.5 w-3.5" />
+                          Details
+                        </summary>
+                        <pre className="mt-2 overflow-x-auto rounded-[12px] bg-[#f2f2f7] p-3 font-mono text-[11px] text-[#454440]">
+                          {JSON.stringify(err.context, null, 2)}
+                        </pre>
+                      </details>
+                    )}
+                  </article>
+                );
+              })
+            )}
+          </div>
+        )}
+
+        {/* CHECKS & FEEDBACK TAB */}
+        {tab === "checks" && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    ["all", "All"],
+                    ["zero", "0-Rep bugs"],
+                    ["flagged", "Flagged"],
+                    ["upload", "Upload"],
+                    ["camera", "Live camera"],
+                    ["bad", "Bad ratings"],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setCheckFilter(id)}
+                    className={`ios-press rounded-full px-3 py-1.5 text-[12px] font-semibold ${
+                      checkFilter === id
+                        ? "bg-black text-white"
+                        : "bg-white text-[#6e6e73] shadow-[0_1px_2px_rgba(0,0,0,0.04)]"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              {filtered.feedback.some((f) => f.rating === "bad") && (
+                <button
+                  type="button"
+                  onClick={copyBadNotes}
+                  className="ios-press inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-[12px] font-semibold text-black shadow-[0_1px_2px_rgba(0,0,0,0.05)]"
+                >
+                  {copied ? <Check className="h-3.5 w-3.5 text-[#34c759]" /> : <Copy className="h-3.5 w-3.5" />}
+                  {copied ? "Copied" : "Copy bad notes"}
+                </button>
+              )}
+            </div>
+
+            {displayedFeedback.length > 0 && (
+              <div className="space-y-2.5">
+                <h2 className="px-1 text-[13px] font-semibold text-[#6e6e73]">
+                  Tester Feedback ({displayedFeedback.length})
+                </h2>
+                {displayedFeedback.map((f) => {
                   const devDir = f.device_id ? deviceDirectory.get(f.device_id) : null;
                   return (
-                    <article
-                      key={f.id}
-                      className="rounded-xl border border-[#e6e4de] bg-white p-4"
-                    >
+                    <article key={f.id} className="ios-card p-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <span
-                            className={`inline-flex items-center gap-1 rounded-sm px-2.5 py-0.5 font-mono text-[10px] font-medium ${
+                            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                               f.rating === "good"
-                                ? "bg-[#eeece6] text-[#454440]"
-                                : "bg-[#141413] text-white shadow-[inset_0_-2px_0_#D20A2E]"
+                                ? "bg-[#34c759]/12 text-[#1b7f36]"
+                                : "bg-[#ff0033]/12 text-[#d9002b]"
                             }`}
                           >
                             {f.rating === "good" ? (
@@ -1370,228 +1643,278 @@ export default function AdminDashboardPage() {
                             ) : (
                               <ThumbsDown className="h-3 w-3" />
                             )}
-                            {f.rating === "good" ? "Good" : "Needs work"}
+                            {f.rating === "good" ? "Good" : "Bad"}
                           </span>
-                          <span className="text-xs font-semibold text-[#141413]">
+                          <span className="text-[14px] font-semibold text-black">
                             {f.station_name}
                           </span>
-                          <span
-                            className={`rounded-md px-2 py-0.5 font-mono text-[10px] font-medium ${getActorBadgeClass(f.username)}`}
-                          >
-                            {actorLabel(f.username, f.device_id)}
-                          </span>
-                          {devDir && (
-                            <span className="font-mono text-[10px] text-[#8d8c86]">
-                              {devDir.summary}
+                          <ActorChip username={f.username} deviceId={f.device_id} />
+                          {f.reason_tags?.map((t) => (
+                            <span
+                              key={t}
+                              className="rounded-full bg-[#f2f2f7] px-2 py-0.5 text-[11px] font-medium text-[#6e6e73]"
+                            >
+                              {t}
                             </span>
-                          )}
+                          ))}
                         </div>
-                        <span className="font-mono text-[10px] text-[#8d8c86]">
+                        <span className="text-[11px] text-[#8e8e93]">
                           {new Date(f.created_at).toLocaleString()}
                         </span>
                       </div>
-                      {f.note && <p className="mt-2 text-xs text-[#3d3c38]">{f.note}</p>}
+                      {f.note && <p className="mt-2 text-[14px] text-black">{f.note}</p>}
+                      {devDir && <p className="mt-1 text-[12px] text-[#8e8e93]">{devDir.summary}</p>}
                     </article>
                   );
-                })
+                })}
+              </div>
+            )}
+
+            {checkFilter !== "bad" && (
+              <div className="space-y-2.5">
+                <h2 className="px-1 text-[13px] font-semibold text-[#6e6e73]">
+                  Analyzed Checks ({displayedSessions.length})
+                </h2>
+                {displayedSessions.length === 0 ? (
+                  <div className="ios-card p-10 text-center text-[13px] text-[#8e8e93]">
+                    No matching checks recorded yet.
+                  </div>
+                ) : (
+                  displayedSessions.map((s) => {
+                    const isPenalty = PENALTY_STATIONS.has(s.station_id);
+                    const isZeroBug = isPenalty && s.total_reps === 0;
+                    const mode = resolveDisplayMode(undefined, s.device_type);
+                    const devDir = s.device_id ? deviceDirectory.get(s.device_id) : null;
+                    return (
+                      <article
+                        key={s.id}
+                        className="ios-card flex flex-wrap items-center justify-between gap-3 p-4"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="text-[15px] font-semibold text-black">{s.station_name}</p>
+                            <ActorChip username={s.username} deviceId={s.device_id} />
+                            <ModeBadge mode={mode} />
+                            <span className="rounded-full bg-[#f2f2f7] px-2 py-0.5 text-[10px] font-semibold uppercase text-[#6e6e73]">
+                              {s.source}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-[12px] text-[#8e8e93]">
+                            {s.duration_sec}s · {devDir?.summary ?? s.device_type ?? "Unknown device"} ·{" "}
+                            {new Date(s.created_at).toLocaleString()}
+                          </p>
+                        </div>
+
+                        <span
+                          className={`rounded-full px-3 py-1 text-[12px] font-semibold tabular-nums ${
+                            isZeroBug
+                              ? "bg-[#ff0033] text-white"
+                              : s.risk_reps > 0 || s.estimated_penalty_sec > 0
+                                ? "bg-[#ff0033]/12 text-[#d9002b]"
+                                : "bg-[#f2f2f7] text-black"
+                          }`}
+                        >
+                          {isZeroBug
+                            ? "0 reps (check)"
+                            : isPenalty
+                              ? `${s.clean_reps}/${s.total_reps} clean`
+                              : "Form tips"}
+                        </span>
+                      </article>
+                    );
+                  })
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* AI TUNING TAB */}
+        {tab === "tuning" && (
+          <div className="space-y-4">
+            <div className="ios-card space-y-4 p-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-[16px] font-bold text-black">
+                    AI Threshold Review
+                  </h2>
+                  <p className="mt-1 text-[13px] text-[#6e6e73]">
+                    Reads recent athlete feedback and checks, suggests safe bounded adjustments, and waits for your approval before going live.
+                  </p>
+                </div>
+                <span className="rounded-full bg-[#f2f2f7] px-3 py-1 text-[12px] font-semibold text-black">
+                  {activeConfig ? `Live: v${activeConfig.version}` : "Live: defaults"}
+                </span>
+              </div>
+
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <select
+                  value={aiProvider}
+                  onChange={(e) =>
+                    setAiProvider(e.target.value as "auto" | "gemini" | "anthropic")
+                  }
+                  className="h-10 rounded-[12px] bg-[#f2f2f7] px-3 text-[13px] font-medium text-black outline-none"
+                >
+                  <option value="auto">Auto (Gemini / Claude)</option>
+                  <option value="gemini">Gemini</option>
+                  <option value="anthropic">Anthropic Claude</option>
+                </select>
+                <input
+                  type="text"
+                  value={focusNote}
+                  onChange={(e) => setFocusNote(e.target.value)}
+                  placeholder="Optional note (e.g. Wall Balls too strict on 45° angle)"
+                  className="h-10 flex-1 rounded-[12px] bg-[#f2f2f7] px-3.5 text-[14px] text-black outline-none placeholder:text-[#8e8e93]"
+                />
+                <button
+                  type="button"
+                  disabled={aiBusy}
+                  onClick={runAiSuggest}
+                  className="ios-press inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-black px-5 text-[13px] font-semibold text-white disabled:opacity-60"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  {aiBusy ? "Analyzing..." : "Suggest Tweaks"}
+                </button>
+              </div>
+
+              {aiError && (
+                <p className="rounded-[12px] bg-[#ff0033]/10 px-3.5 py-2.5 text-[13px] font-medium text-[#d9002b]">
+                  {aiError}
+                </p>
+              )}
+              {cfgMsg && (
+                <p className="rounded-[12px] bg-[#34c759]/12 px-3.5 py-2.5 text-[13px] font-medium text-[#1b7f36]">
+                  {cfgMsg}
+                </p>
+              )}
+
+              {proposal && (
+                <div className="space-y-3 rounded-[18px] bg-[#f2f2f7] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-[14px] font-semibold text-black">
+                      {proposal.changeSummary}
+                    </p>
+                    <span className="font-mono text-[11px] text-[#6e6e73]">
+                      {proposal.provider} · {proposal.model}
+                    </span>
+                  </div>
+                  <p className="text-[13px] leading-relaxed text-[#454440]">
+                    {proposal.rationale}
+                  </p>
+                  {proposal.stationNotes.length > 0 && (
+                    <ul className="list-disc space-y-1 pl-4 text-[13px] text-[#6e6e73]">
+                      {proposal.stationNotes.map((n, i) => (
+                        <li key={i}>{n}</li>
+                      ))}
+                    </ul>
+                  )}
+
+                  {proposal.diffs.length === 0 ? (
+                    <p className="text-[13px] font-medium text-[#6e6e73]">
+                      No numeric changes recommended right now.
+                    </p>
+                  ) : (
+                    <div className="overflow-x-auto rounded-[14px] bg-white">
+                      <table className="w-full text-left text-[12px]">
+                        <thead>
+                          <tr className="border-b border-black/[0.06] text-[10px] font-semibold uppercase text-[#8e8e93]">
+                            <th className="px-3.5 py-2">Setting</th>
+                            <th className="px-3.5 py-2">Current</th>
+                            <th className="px-3.5 py-2">Proposed</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-black/[0.05] font-mono">
+                          {proposal.diffs.map((d) => (
+                            <tr key={d.path}>
+                              <td className="px-3.5 py-2 text-black">{d.path}</td>
+                              <td className="px-3.5 py-2 text-[#8e8e93]">{d.before}</td>
+                              <td className="px-3.5 py-2 font-bold text-[#ff0033]">{d.after}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {proposal.diffs.length > 0 && (
+                      <button
+                        type="button"
+                        disabled={cfgBusy}
+                        onClick={applyProposal}
+                        className="ios-press rounded-full bg-[#ff0033] px-5 py-2 text-[13px] font-semibold text-white disabled:opacity-60"
+                      >
+                        {cfgBusy ? "Applying..." : "Approve & Push Live"}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setProposal(null)}
+                      className="ios-press rounded-full bg-white px-5 py-2 text-[13px] font-semibold text-black"
+                    >
+                      Discard
+                    </button>
+                  </div>
+                </div>
               )}
             </div>
-          )}
 
-          {tab === "tuning" && (
-            <div className="space-y-5">
-              <div className="space-y-4 rounded-xl border border-[#e6e4de] bg-white p-5">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <h2 className="text-sm font-semibold text-[#141413]">
-                      AI Threshold Review (Human-in-the-Loop)
-                    </h2>
-                    <p className="mt-1 text-xs text-[#686762]">
-                      Reads recent athlete feedback and session summaries, proposes safe bounded tweaks, and lets you approve before anything goes live. No redeploy needed.
-                    </p>
-                  </div>
-                  <span className="rounded-md border border-[#e6e4de] bg-[#fafaf8] px-2.5 py-1 font-mono text-[10px] font-medium text-[#141413]">
-                    {activeConfig ? `Live: v${activeConfig.version}` : "Live: code defaults"}
-                  </span>
-                </div>
+            <div className="ios-card p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-black/[0.06] pb-3">
+                <h3 className="text-[14px] font-semibold text-black">Version History</h3>
+                <button
+                  type="button"
+                  disabled={cfgBusy}
+                  onClick={resetConfigDefaults}
+                  className="ios-press inline-flex items-center gap-1 rounded-full bg-[#f2f2f7] px-3 py-1 text-[12px] font-semibold text-black disabled:opacity-50"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  Reset defaults
+                </button>
+              </div>
 
-                <div className="flex flex-col gap-2 sm:flex-row">
-                  <select
-                    value={aiProvider}
-                    onChange={(e) =>
-                      setAiProvider(e.target.value as "auto" | "gemini" | "anthropic")
-                    }
-                    className="h-9 rounded-lg border border-[#d6d3cb] bg-white px-3 text-xs outline-none focus:border-[#D20A2E]"
-                  >
-                    <option value="auto">Auto (Gemini / Claude)</option>
-                    <option value="gemini">Gemini</option>
-                    <option value="anthropic">Anthropic Claude</option>
-                  </select>
-                  <input
-                    type="text"
-                    value={focusNote}
-                    onChange={(e) => setFocusNote(e.target.value)}
-                    placeholder="Optional note (e.g. Wall Balls still slightly too strict on 45° angle)"
-                    className="h-9 flex-1 rounded-lg border border-[#d6d3cb] bg-[#fafaf8] px-3 text-xs outline-none focus:border-[#D20A2E] focus:bg-white"
-                  />
-                  <button
-                    type="button"
-                    disabled={aiBusy}
-                    onClick={runAiSuggest}
-                    className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-[#141413] px-4 text-xs font-medium text-white transition hover:bg-[#D20A2E] disabled:opacity-60"
-                  >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    {aiBusy ? "Analyzing..." : "Suggest Tweaks"}
-                  </button>
-                </div>
-
-                {aiError && (
-                  <p className="rounded-lg border border-[#D20A2E]/30 bg-[#D20A2E]/5 px-3 py-2 text-xs text-[#a80824]">
-                    {aiError}
-                  </p>
-                )}
-                {cfgMsg && (
-                  <p className="rounded-lg border border-[#e6e4de] bg-[#fafaf8] px-3 py-2 text-xs font-medium text-[#141413]">
-                    {cfgMsg}
-                  </p>
-                )}
-
-                {proposal && (
-                  <div className="space-y-3 rounded-xl border border-[#141413] bg-[#fafaf8] p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-xs font-semibold text-[#141413]">
-                        {proposal.changeSummary}
-                      </p>
-                      <span className="font-mono text-[10px] text-[#686762]">
-                        {proposal.provider} · {proposal.model}
-                      </span>
-                    </div>
-                    <p className="text-xs leading-relaxed text-[#454440]">
-                      {proposal.rationale}
-                    </p>
-                    {proposal.stationNotes.length > 0 && (
-                      <ul className="list-disc space-y-1 pl-4 text-xs text-[#52514c]">
-                        {proposal.stationNotes.map((n, i) => (
-                          <li key={i}>{n}</li>
-                        ))}
-                      </ul>
-                    )}
-
-                    {proposal.diffs.length === 0 ? (
-                      <p className="text-xs font-medium text-[#52514c]">
-                        AI recommended no numeric changes right now — current rules look balanced.
-                      </p>
-                    ) : (
-                      <div className="overflow-x-auto rounded-lg border border-[#e6e4de] bg-white">
-                        <table className="w-full text-left text-xs">
-                          <thead>
-                            <tr className="border-b border-[#e6e4de] bg-[#fafaf8] font-mono text-[10px] uppercase text-[#686762]">
-                              <th className="px-3 py-2">Setting</th>
-                              <th className="px-3 py-2">Current</th>
-                              <th className="px-3 py-2">Proposed</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-[#f0efe9] font-mono text-[11px]">
-                            {proposal.diffs.map((d) => (
-                              <tr key={d.path}>
-                                <td className="px-3 py-2 text-[#141413]">{d.path}</td>
-                                <td className="px-3 py-2 text-[#686762]">{d.before}</td>
-                                <td className="px-3 py-2 font-semibold text-[#D20A2E]">
-                                  {d.after}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
+              {(data?.configs.length ?? 0) === 0 ? (
+                <p className="mt-3 text-[13px] text-[#8e8e93]">
+                  Using built-in code defaults. Approve an AI suggestion above to create version 1.
+                </p>
+              ) : (
+                <ul className="mt-1 divide-y divide-black/[0.05]">
+                  {(data?.configs ?? []).map((c) => (
+                    <li
+                      key={c.id}
+                      className="flex flex-wrap items-center justify-between gap-2 py-3 text-[13px]"
+                    >
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono font-bold text-black">v{c.version}</span>
+                          {c.is_active && (
+                            <span className="rounded-full bg-[#ff0033] px-2 py-0.5 text-[10px] font-bold text-white">
+                              Active
+                            </span>
+                          )}
+                          <span className="font-medium text-black">{c.change_summary}</span>
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-[#8e8e93]">
+                          {c.created_by} · {new Date(c.created_at).toLocaleString()}
+                        </p>
                       </div>
-                    )}
-
-                    <div className="flex flex-wrap gap-2 pt-1">
-                      {proposal.diffs.length > 0 && (
+                      {!c.is_active && (
                         <button
                           type="button"
                           disabled={cfgBusy}
-                          onClick={applyProposal}
-                          className="rounded-lg bg-[#D20A2E] px-4 py-2 text-xs font-medium text-white transition hover:bg-[#a80824] disabled:opacity-60"
+                          onClick={() => rollbackConfig(c.id)}
+                          className="ios-press rounded-full bg-[#f2f2f7] px-3 py-1 text-[12px] font-semibold text-black disabled:opacity-50"
                         >
-                          {cfgBusy ? "Applying..." : "Approve & Push Live"}
+                          Rollback
                         </button>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => setProposal(null)}
-                        className="rounded-lg border border-[#d6d3cb] bg-white px-4 py-2 text-xs font-medium text-[#52514c] hover:text-[#141413]"
-                      >
-                        Discard
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <div className="rounded-xl border border-[#e6e4de] bg-white p-5">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#f0efe9] pb-3">
-                  <h3 className="font-mono text-[10px] font-medium uppercase tracking-[0.1em] text-[#686762]">
-                    Threshold Version History
-                  </h3>
-                  <button
-                    type="button"
-                    disabled={cfgBusy}
-                    onClick={resetConfigDefaults}
-                    className="inline-flex items-center gap-1 rounded-md border border-[#d6d3cb] bg-white px-2.5 py-1 font-mono text-[10px] hover:border-[#141413] disabled:opacity-50"
-                  >
-                    <RotateCcw className="h-3 w-3" />
-                    Reset defaults
-                  </button>
-                </div>
-
-                {(data?.configs.length ?? 0) === 0 ? (
-                  <p className="mt-3 text-xs text-[#8d8c86]">
-                    Using built-in code defaults. Approve an AI suggestion above to create version 1.
-                  </p>
-                ) : (
-                  <ul className="mt-2 divide-y divide-[#f0efe9]">
-                    {(data?.configs ?? []).map((c) => (
-                      <li
-                        key={c.id}
-                        className="flex flex-wrap items-center justify-between gap-2 py-3 text-xs"
-                      >
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono font-semibold text-[#141413]">
-                              v{c.version}
-                            </span>
-                            {c.is_active && (
-                              <span className="rounded-sm bg-[#D20A2E] px-1.5 py-0.5 font-mono text-[9px] uppercase text-white">
-                                Active
-                              </span>
-                            )}
-                            <span className="font-medium text-[#141413]">
-                              {c.change_summary}
-                            </span>
-                          </div>
-                          <p className="mt-0.5 font-mono text-[10px] text-[#8d8c86]">
-                            {c.created_by} · {new Date(c.created_at).toLocaleString()}
-                          </p>
-                        </div>
-                        {!c.is_active && (
-                          <button
-                            type="button"
-                            disabled={cfgBusy}
-                            onClick={() => rollbackConfig(c.id)}
-                            className="rounded-md border border-[#d6d3cb] bg-white px-2.5 py-1 font-mono text-[10px] hover:border-[#141413] disabled:opacity-50"
-                          >
-                            Rollback
-                          </button>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
-          )}
-        </section>
+          </div>
+        )}
       </main>
     </div>
   );

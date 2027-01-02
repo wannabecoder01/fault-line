@@ -441,6 +441,7 @@ export function FaultLineApp() {
         source: built.source,
         durationSec: built.durationSec,
         totalReps: built.totalReps,
+        cleanReps: built.cleanReps,
         riskReps: built.riskReps,
       },
     });
@@ -582,10 +583,6 @@ export function FaultLineApp() {
       isCurrentFault: false,
       liveCue: target.cameraAngleTip,
     });
-    trackEvent("station_selected", {
-      stationId: id,
-      properties: { mode: target.analysisMode },
-    });
   };
 
   const handleStartCamera = async () => {
@@ -595,7 +592,6 @@ export function FaultLineApp() {
     setSummary(null);
     setErrorMsg(null);
     setStep("check");
-    trackEvent("camera_start_click", { stationId });
 
     try {
       await ensureLandmarker();
@@ -650,13 +646,6 @@ export function FaultLineApp() {
     setSummary(null);
     setErrorMsg(null);
     setStep("check");
-    trackEvent("video_upload_click", {
-      stationId,
-      properties: {
-        fileSizeMb: Number((file.size / (1024 * 1024)).toFixed(1)),
-        mimeType: file.type,
-      },
-    });
 
     if (videoUrl) URL.revokeObjectURL(videoUrl);
     setVideoUrl(URL.createObjectURL(file));
@@ -684,7 +673,6 @@ export function FaultLineApp() {
     }
     startingRef.current = true;
     setIsAnalyzing(true);
-    trackEvent("run_analysis_click", { stationId });
     try {
       const video = videoRef.current;
       // Mute before awaiting so iOS Safari/PWA always permits programmatic video.play().
@@ -763,10 +751,6 @@ export function FaultLineApp() {
       try {
         localStorage.setItem(STORAGE_CHECKLIST_KEY, JSON.stringify(next));
       } catch {}
-      trackEvent("checklist_toggle", {
-        stationId,
-        properties: { itemId, checked },
-      });
       return next;
     });
   };

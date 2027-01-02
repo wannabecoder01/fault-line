@@ -27,6 +27,7 @@ import {
   Video,
   X,
 } from "lucide-react";
+import { trackEvent } from "@/lib/analytics";
 import { BRAND } from "@/lib/brand";
 import type { ClientUser } from "./AuthModal";
 import { FaultFitLogo } from "./FaultLineLogo";
@@ -252,6 +253,7 @@ export function HowToUseCard({
 
   const touchStartXRef = useRef<number | null>(null);
   const touchStartYRef = useRef<number | null>(null);
+  const setupCompletedTrackedRef = useRef<boolean>(false);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -293,6 +295,7 @@ export function HowToUseCard({
     } catch {
       return;
     }
+    trackEvent("setup_started");
     onAutoOpen();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -322,12 +325,19 @@ export function HowToUseCard({
 
   const finishAndClose = useCallback(() => {
     try {
+      const wasDone = Boolean(localStorage.getItem(SETUP_DONE_KEY));
       localStorage.setItem(SETUP_DONE_KEY, "1");
       localStorage.setItem(SETUP_GOAL_KEY, goal);
+      if (mode === "onboarding" && !wasDone && !setupCompletedTrackedRef.current) {
+        setupCompletedTrackedRef.current = true;
+        trackEvent("setup_completed", {
+          properties: { goal, signedIn: Boolean(user) },
+        });
+      }
     } catch {}
     setPhase("steps");
     onClose();
-  }, [goal, onClose]);
+  }, [goal, mode, user, onClose]);
 
   useEffect(() => {
     if (!open) return;
@@ -393,8 +403,15 @@ export function HowToUseCard({
 
   const handleFinish = () => {
     try {
+      const wasDone = Boolean(localStorage.getItem(SETUP_DONE_KEY));
       localStorage.setItem(SETUP_DONE_KEY, "1");
       localStorage.setItem(SETUP_GOAL_KEY, goal);
+      if (mode === "onboarding" && !wasDone && !setupCompletedTrackedRef.current) {
+        setupCompletedTrackedRef.current = true;
+        trackEvent("setup_completed", {
+          properties: { goal, signedIn: Boolean(user) },
+        });
+      }
     } catch {}
     if (mode === "guide" && modelStatus === "ready") {
       onClose();

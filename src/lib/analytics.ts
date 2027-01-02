@@ -7,6 +7,8 @@ export interface DeviceInfo {
   deviceType: "iPhone" | "Android" | "Tablet" | "Desktop";
   os: string;
   browser: string;
+  displayMode: "PWA" | "Browser";
+  isStandalone: boolean;
   screen: string;
   viewport: string;
   dpr: number;
@@ -86,6 +88,8 @@ export function getDeviceInfo(): DeviceInfo {
       deviceType: "Desktop",
       os: "Unknown OS",
       browser: "Browser",
+      displayMode: "Browser",
+      isStandalone: false,
       screen: "0x0",
       viewport: "0x0",
       dpr: 1,
@@ -98,6 +102,11 @@ export function getDeviceInfo(): DeviceInfo {
   const deviceType = getDeviceType();
   const os = detectOs(ua);
   const browser = detectBrowser(ua);
+  const isStandalone = Boolean(
+    window.matchMedia?.("(display-mode: standalone)").matches ||
+      (navigator as Navigator & { standalone?: boolean }).standalone === true,
+  );
+  const displayMode: "PWA" | "Browser" = isStandalone ? "PWA" : "Browser";
   const screen = `${window.screen?.width ?? 0}x${window.screen?.height ?? 0}`;
   const viewport = `${window.innerWidth}x${window.innerHeight}`;
   const dpr = Number((window.devicePixelRatio || 1).toFixed(1));
@@ -110,18 +119,20 @@ export function getDeviceInfo(): DeviceInfo {
     deviceType,
     os,
     browser,
+    displayMode,
+    isStandalone,
     screen,
     viewport,
     dpr,
     touch,
     timezone,
-    summary: `${deviceType} · ${os} · ${browser} · ${screen}`,
+    summary: `${deviceType} · ${os} · ${browser} · ${displayMode} · ${screen}`,
   };
 }
 
 export function getDeviceLabel(): string {
   const info = getDeviceInfo();
-  return `${info.deviceType} · ${info.browser}`.slice(0, 40);
+  return `${info.deviceType} · ${info.browser} · ${info.displayMode}`.slice(0, 40);
 }
 
 export function trackEvent(
@@ -139,7 +150,10 @@ export function trackEvent(
     deviceId: getDeviceId(),
     pagePath: window.location.pathname,
     stationId: options?.stationId ?? null,
-    deviceType: `${deviceInfo.deviceType} · ${deviceInfo.browser}`.slice(0, 40),
+    deviceType: `${deviceInfo.deviceType} · ${deviceInfo.browser} · ${deviceInfo.displayMode}`.slice(
+      0,
+      40,
+    ),
     properties: {
       ...(options?.properties ?? {}),
       deviceInfo,
