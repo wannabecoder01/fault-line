@@ -387,7 +387,7 @@ function buildStickerCanvas(
   ctx.fillStyle = inkMuted;
   ctx.font = `500 22px ${mono}`;
   ctx.fillText(
-    username ? `@${username}` : "fault-line-gamma.vercel.app",
+    username ? `@${username}` : "faultline.fit",
     cx,
     footerDividerY + 88,
   );

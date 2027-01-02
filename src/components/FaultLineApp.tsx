@@ -30,6 +30,7 @@ import {
 } from "@/lib/coach-thresholds";
 import { AuthModal, type ClientUser } from "./AuthModal";
 import { FaultLineSplash } from "./FaultLineSplash";
+import { HowToUseCard } from "./HowToUseCard";
 import { ProgressView } from "./ProgressView";
 import { ShareSetCard } from "./ShareSetCard";
 import {
@@ -117,6 +118,7 @@ export function FaultLineApp() {
   // Account & live config state
   const [user, setUser] = useState<ClientUser | null>(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const [showGuide, setShowGuide] = useState(false);
   const [configVersion, setConfigVersion] = useState<number>(0);
   const thresholdsRef = useRef<CoachThresholds>(DEFAULT_COACH_THRESHOLDS);
 
@@ -799,6 +801,12 @@ export function FaultLineApp() {
   return (
     <div className="min-h-screen bg-[#f7f7f4] text-[#141413]">
       <FaultLineSplash />
+      <HowToUseCard
+        modelStatus={modelStatus}
+        open={showGuide}
+        onClose={() => setShowGuide(false)}
+        onAutoOpen={() => setShowGuide(true)}
+      />
       {/* Minimal Header */}
       <header className="sticky top-0 z-30 border-b border-[#e6e4de] bg-[#f7f7f4]/90 backdrop-blur-md">
         <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-2 px-3 sm:h-15 sm:px-6">
@@ -1181,7 +1189,14 @@ export function FaultLineApp() {
                   </div>
                 )}
 
-                <div className="mt-4 flex justify-end border-t border-[#f0efe9] pt-3.5">
+                <div className="mt-4 flex items-center justify-between gap-2 border-t border-[#f0efe9] pt-3.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowGuide(true)}
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[#8d8c86] transition hover:text-[#141413]"
+                  >
+                    How to use
+                  </button>
                   <button
                     type="button"
                     onClick={() => setStep("review")}

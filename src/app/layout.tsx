@@ -15,9 +15,18 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://faultline.fit"),
   title: "Fault Line — HYROX Race Prep",
   description:
     "Train every HYROX station against official standards. Catch penalty risks and shave race-day time.",
+  openGraph: {
+    title: "Fault Line — HYROX Race Prep",
+    description:
+      "Train every HYROX station against official standards. 1% better everyday.",
+    url: "https://faultline.fit",
+    siteName: "Fault Line",
+    type: "website",
+  },
   appleWebApp: {
     capable: true,
     title: "Fault Line",
