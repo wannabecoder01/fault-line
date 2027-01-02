@@ -43,11 +43,7 @@ export function FaultLineSplash() {
           {BRAND.name}
         </h1>
 
-        <p className="mt-1 text-[13px] font-medium text-[#6e6e73]">
-          {BRAND.tagline}
-        </p>
-
-        <div className="mt-8 h-[3px] w-40 overflow-hidden rounded-full bg-[#e5e5ea]">
+        <div className="mt-7 h-[3px] w-40 overflow-hidden rounded-full bg-[#e5e5ea]">
           <div className="splash-bar h-full rounded-full bg-[#ff0033]" />
         </div>
       </div>

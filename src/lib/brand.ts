@@ -5,7 +5,6 @@
 export const BRAND = {
   name: "FaultFit",
   upper: "FAULTFIT",
-  tagline: "1% better everyday",
   // Keep pointing to the live verified domain until a new domain is attached.
   host: "faultline.fit",
   url: "https://faultline.fit",

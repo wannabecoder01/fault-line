@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   description: BRAND.description,
   openGraph: {
     title: `${BRAND.name} — HYROX Form & Penalty Check`,
-    description: `${BRAND.description} ${BRAND.tagline}.`,
+    description: BRAND.description,
     url: BRAND.url,
     siteName: BRAND.name,
     type: "website",
@@ -24,6 +24,8 @@ export const viewport: Viewport = {
   themeColor: "#f2f2f7",
   width: "device-width",
   initialScale: 1,
+  maximumScale: 1,
+  userScalable: false,
   viewportFit: "cover",
 };
 
