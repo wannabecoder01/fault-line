@@ -91,6 +91,7 @@ export function FaultLineApp() {
   >("unloaded");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isTracking, setIsTracking] = useState(false);
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [videoFileName, setVideoFileName] = useState<string | null>(null);
   const [liveMetrics, setLiveMetrics] = useState<LiveFrameMetrics>({
@@ -233,7 +234,9 @@ export function FaultLineApp() {
       streamRef.current = null;
     }
     if (videoRef.current) videoRef.current.srcObject = null;
+    startingRef.current = false;
     setIsTracking(false);
+    setIsAnalyzing(false);
     releaseWakeLock();
   }, [releaseWakeLock]);
 
@@ -369,6 +372,8 @@ export function FaultLineApp() {
   const persistSession = useCallback((built: HyroxSessionSummary) => {
     if (savedForRunRef.current) return;
     savedForRunRef.current = true;
+    startingRef.current = false;
+    setIsAnalyzing(false);
     setSummary(built);
     setStep("review");
     setFbRating(null);
@@ -677,6 +682,7 @@ export function FaultLineApp() {
       return;
     }
     startingRef.current = true;
+    setIsAnalyzing(true);
     trackEvent("run_analysis_click", { stationId });
     try {
       const video = videoRef.current;
@@ -721,6 +727,8 @@ export function FaultLineApp() {
       runDetectionLoop("video");
     } catch (err) {
       setIsTracking(false);
+      setIsAnalyzing(false);
+      startingRef.current = false;
       // Ignore benign AbortError when user stops/replaces a clip mid-play().
       if (
         (err instanceof DOMException && err.name === "AbortError") ||
@@ -731,8 +739,6 @@ export function FaultLineApp() {
       const msg = err instanceof Error ? err.message : "Could not analyze video.";
       setErrorMsg(msg);
       reportClientError("VIDEO_ANALYSIS_ERROR", msg, { stationId });
-    } finally {
-      startingRef.current = false;
     }
   };
 
@@ -1034,7 +1040,7 @@ export function FaultLineApp() {
                       <button
                         type="button"
                         onClick={handleStartCamera}
-                        disabled={modelStatus === "loading"}
+                        disabled={modelStatus === "loading" || isAnalyzing}
                         className="ios-press inline-flex h-12 items-center justify-center gap-2 rounded-full bg-[#ff0033] px-6 text-[15px] font-semibold text-white shadow-[0_6px_20px_rgba(255,0,51,0.35)] disabled:opacity-60"
                       >
                         <Camera className="h-4 w-4" />
@@ -1102,11 +1108,15 @@ export function FaultLineApp() {
                         <button
                           type="button"
                           onClick={handleRunVideoCheck}
-                          disabled={modelStatus === "loading"}
+                          disabled={modelStatus === "loading" || isAnalyzing}
                           className="ios-press inline-flex h-11 items-center gap-2 rounded-full bg-[#ff0033] px-5 text-[15px] font-semibold text-white shadow-[0_4px_14px_rgba(255,0,51,0.3)] disabled:opacity-60"
                         >
                           <Play className="h-4 w-4 fill-current" />
-                          {modelStatus === "loading" ? "Loading..." : "Analyze Clip"}
+                          {modelStatus === "loading"
+                            ? "Loading..."
+                            : isAnalyzing
+                              ? "Analyzing..."
+                              : "Analyze Clip"}
                         </button>
                       )}
                       {isTracking && (

@@ -43,32 +43,11 @@ function formatClock(sec: number): string {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
-function formatShortDate(iso: string): string {
-  try {
-    const d = new Date(iso);
-    const day = d.getDate();
-    const month = d.toLocaleString("en-US", { month: "short" });
-    return `${day} ${month} ${d.getFullYear()}`;
-  } catch {
-    return "";
-  }
-}
-
-function getShortTrendTag(summary: HyroxSessionSummary): string | null {
-  const drift = summary.fatigueDriftNote ?? "";
-  if (drift) {
-    if (/held steady|held across|solid posture/i.test(drift)) return "Depth steady";
-    if (/fatigue drift.*shallower/i.test(drift)) return "Depth faded late";
-    if (/fatigue drift.*leaned/i.test(drift)) return "Lean drift late";
-    if (/fatigue drift.*drop/i.test(drift)) return "Drop faded late";
-  }
-  const tempo = summary.tempoNote ?? "";
-  if (/consistent pace/i.test(tempo)) return "Even pace";
-  if (/sped up/i.test(tempo)) return "Negative split";
-  if (/slowed late/i.test(tempo)) return "Slowed late";
-  return null;
-}
-
+/**
+ * Minimal Strava-style transparent PNG Story sticker.
+ * Generous fixed vertical spacing prevents overlap on any station or rep count.
+ * Zero tagline and zero website URL for clean sharing on Instagram Stories.
+ */
 function buildStickerCanvas(
   summary: HyroxSessionSummary,
   theme: StickerTheme,
@@ -96,14 +75,12 @@ function buildStickerCanvas(
 
   const ink = isLight ? "#FFFFFF" : "#000000";
   const inkMuted = isLight ? "rgba(255,255,255,0.78)" : "rgba(0,0,0,0.62)";
-  const inkSoft = isLight ? "rgba(255,255,255,0.26)" : "rgba(0,0,0,0.16)";
-  const pillCleanBg = isLight ? "rgba(52,199,89,0.24)" : "rgba(52,199,89,0.14)";
-  const pillCleanStroke = isLight ? "rgba(52,199,89,0.65)" : "rgba(52,199,89,0.45)";
+  const inkSoft = isLight ? "rgba(255,255,255,0.28)" : "rgba(0,0,0,0.16)";
   const cleanGreen = isLight ? "#30D158" : "#248A3D";
   const accent = isLight ? "#FF1A45" : "#FF0033";
 
-  const applyShadow = (blur = 20, offsetY = 4) => {
-    ctx.shadowColor = isLight ? "rgba(0,0,0,0.52)" : "rgba(255,255,255,0.7)";
+  const applyShadow = (blur = 18, offsetY = 4) => {
+    ctx.shadowColor = isLight ? "rgba(0,0,0,0.52)" : "rgba(255,255,255,0.72)";
     ctx.shadowBlur = blur;
     ctx.shadowOffsetX = 0;
     ctx.shadowOffsetY = offsetY;
@@ -119,133 +96,100 @@ function buildStickerCanvas(
   ctx.textBaseline = "alphabetic";
   const cx = W / 2;
 
-  // Brand squircle mark + FaultFit wordmark
-  applyShadow(14, 2);
-  ctx.font = `700 32px ${rounded}`;
-  const brandText = BRAND.name;
-  const brandW = ctx.measureText(brandText).width;
-  const iconSize = 38;
-  const brandGap = 14;
-  const startBrandX = cx - (iconSize + brandGap + brandW) / 2;
+  // Compact FaultFit mark only (no tagline, no URL)
+  applyShadow(12, 2);
+  ctx.font = `700 30px ${rounded}`;
+  const brandW = ctx.measureText(BRAND.name).width;
+  const iconSize = 34;
+  const startX = cx - (iconSize + 12 + brandW) / 2;
 
   ctx.strokeStyle = ink;
-  ctx.lineWidth = 3.2;
-  drawRoundedRect(ctx, startBrandX, 82, iconSize, iconSize, 10);
+  ctx.lineWidth = 3;
+  drawRoundedRect(ctx, startX, 130, iconSize, iconSize, 9);
   ctx.stroke();
 
   ctx.beginPath();
-  ctx.lineWidth = 3.2;
+  ctx.lineWidth = 3;
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
-  ctx.moveTo(startBrandX + 6, 102);
-  ctx.lineTo(startBrandX + 12, 102);
-  ctx.lineTo(startBrandX + 16, 92);
-  ctx.lineTo(startBrandX + 20, 111);
-  ctx.lineTo(startBrandX + 24, 102);
-  ctx.lineTo(startBrandX + 32, 102);
+  ctx.moveTo(startX + 5, 148);
+  ctx.lineTo(startX + 11, 148);
+  ctx.lineTo(startX + 15, 139);
+  ctx.lineTo(startX + 19, 156);
+  ctx.lineTo(startX + 23, 148);
+  ctx.lineTo(startX + 29, 148);
   ctx.stroke();
 
   clearShadow();
   ctx.fillStyle = accent;
   ctx.beginPath();
-  ctx.arc(startBrandX + 20, 111, 3.2, 0, Math.PI * 2);
+  ctx.arc(startX + 19, 156, 2.8, 0, Math.PI * 2);
   ctx.fill();
 
-  applyShadow(14, 2);
+  applyShadow(12, 2);
   ctx.textAlign = "left";
   ctx.fillStyle = ink;
-  ctx.fillText(brandText, startBrandX + iconSize + brandGap, 112);
+  ctx.fillText(BRAND.name, startX + iconSize + 12, 158);
 
-  // Station title + performed summary (never misleading race targets)
+  // Station Name + Performed Reps & Time
   ctx.textAlign = "center";
-  applyShadow(22, 4);
+  applyShadow(20, 4);
   const titleSize = station.name.length > 14 ? 70 : 88;
   ctx.font = `700 ${titleSize}px ${sans}`;
-  ctx.fillText(station.name, cx, 238);
+  ctx.fillText(station.name, cx, 268);
 
-  const dateStr = formatShortDate(summary.createdAt);
-  const subParts = isPenalty
-    ? [
-        `${summary.totalReps} ${summary.totalReps === 1 ? "rep" : "reps"}`,
-        `${summary.durationSec}s`,
-        dateStr,
-      ]
-    : [`${summary.durationSec}s set`, dateStr];
   ctx.fillStyle = inkMuted;
-  ctx.font = `500 26px ${sans}`;
-  ctx.fillText(subParts.filter(Boolean).join("  ·  "), cx, 286);
+  ctx.font = `500 28px ${sans}`;
+  ctx.fillText(
+    isPenalty
+      ? `${summary.totalReps} ${summary.totalReps === 1 ? "rep" : "reps"}  ·  ${summary.durationSec}s`
+      : `${summary.durationSec}s checked`,
+    cx,
+    318,
+  );
 
-  // Hero stat
-  applyShadow(28, 6);
+  // Hero Score (massive clear gap above & below)
+  applyShadow(26, 6);
   ctx.fillStyle = ink;
   if (isPenalty) {
-    ctx.font = `700 216px ${rounded}`;
-    ctx.fillText(`${summary.cleanReps}/${summary.totalReps}`, cx, 492);
+    ctx.font = `700 212px ${rounded}`;
+    ctx.fillText(`${summary.cleanReps}/${summary.totalReps}`, cx, 536);
   } else {
-    ctx.font = `700 188px ${rounded}`;
-    ctx.fillText(formatClock(summary.durationSec), cx, 488);
+    ctx.font = `700 184px ${rounded}`;
+    ctx.fillText(formatClock(summary.durationSec), cx, 526);
   }
 
-  applyShadow(14, 2);
-  ctx.fillStyle = inkMuted;
-  ctx.font = `600 28px ${sans}`;
-  ctx.fillText(isPenalty ? "Clean reps" : "Set checked", cx, 544);
+  applyShadow(12, 2);
+  ctx.fillStyle = hasFlag && isPenalty ? accent : cleanGreen;
+  ctx.font = `600 32px ${sans}`;
+  ctx.fillText(
+    isPenalty
+      ? hasFlag
+        ? summary.station === "wall-balls"
+          ? `${summary.riskReps} flagged`
+          : `+${summary.estimatedPenaltySec}s risk`
+        : "Clean reps"
+      : summary.topIssues.length === 0
+        ? "Solid form"
+        : `${summary.topIssues.length} ${summary.topIssues.length === 1 ? "cue" : "cues"}`,
+    cx,
+    604,
+  );
 
-  // Semantic status pill
-  const pillText = isPenalty
-    ? hasFlag
-      ? summary.station === "wall-balls"
-        ? `${summary.riskReps} ${summary.riskReps === 1 ? "rep" : "reps"} flagged`
-        : `+${summary.estimatedPenaltySec}s penalty risk`
-      : "Clean set"
-    : summary.topIssues.length === 0
-      ? "Solid form"
-      : `${summary.topIssues.length} focus ${summary.topIssues.length === 1 ? "cue" : "cues"}`;
-
-  ctx.font = `600 26px ${sans}`;
-  const pillW = Math.max(240, ctx.measureText(pillText).width + 68);
-  const pillH = 54;
-  const pillX = cx - pillW / 2;
-  const pillY = 578;
-
-  const isWarnPill =
-    (hasFlag && isPenalty) || (!isPenalty && summary.topIssues.length > 0);
-
-  clearShadow();
-  if (isWarnPill) {
-    ctx.shadowColor = "rgba(255,0,51,0.35)";
-    ctx.shadowBlur = 18;
-    ctx.shadowOffsetY = 4;
-    ctx.fillStyle = accent;
-    drawRoundedRect(ctx, pillX, pillY, pillW, pillH, 27);
-    ctx.fill();
-  } else {
-    ctx.fillStyle = pillCleanBg;
-    drawRoundedRect(ctx, pillX, pillY, pillW, pillH, 27);
-    ctx.fill();
-    ctx.strokeStyle = pillCleanStroke;
-    ctx.lineWidth = 2;
-    ctx.stroke();
-  }
-
-  clearShadow();
-  ctx.fillStyle = isWarnPill ? "#FFFFFF" : cleanGreen;
-  ctx.fillText(pillText, cx, pillY + 36);
-
-  // Rep-by-rep visual bar strip
+  // Rep-by-rep bar strip (strictly separated from hero & stats)
   if (isPenalty && summary.reps.length > 0) {
-    const stripY = 670;
+    const stripY = 660;
     if (summary.reps.length <= 20) {
       const count = summary.reps.length;
       const gap = count > 12 ? 10 : 14;
-      const barW = Math.min(54, Math.max(18, Math.floor((680 - gap * (count - 1)) / count)));
+      const barW = Math.min(54, Math.max(18, Math.floor((660 - gap * (count - 1)) / count)));
       const totalW = count * barW + (count - 1) * gap;
-      const startX = cx - totalW / 2;
+      const sx = cx - totalW / 2;
 
       applyShadow(10, 2);
       summary.reps.forEach((rep, idx) => {
         ctx.fillStyle = rep.outcome === "risk" ? accent : cleanGreen;
-        drawRoundedRect(ctx, startX + idx * (barW + gap), stripY, barW, 14, 7);
+        drawRoundedRect(ctx, sx + idx * (barW + gap), stripY, barW, 14, 7);
         ctx.fill();
       });
     } else {
@@ -263,8 +207,9 @@ function buildStickerCanvas(
     }
   }
 
-  // Three-column metrics row
-  const rowTopY = isPenalty && summary.reps.length > 0 ? 742 : 696;
+  // Three-column metrics row (plenty of vertical breathing room!)
+  const valY = 812;
+  const lblY = 856;
   let stats: Array<{ label: string; value: string }>;
 
   if (isPenalty) {
@@ -284,81 +229,59 @@ function buildStickerCanvas(
         ? Math.round(depthNums.reduce((a, b) => a + b, 0) / depthNums.length)
         : null;
 
-    let thirdLabel = "Avg rep";
+    let thirdLabel = "Tempo";
     let thirdVal = summary.avgTempoSec ? `${summary.avgTempoSec.toFixed(1)}s` : "—";
     if (avgDepth !== null) {
       if (summary.station === "wall-balls") {
-        thirdLabel = "Avg depth";
+        thirdLabel = "Depth";
         thirdVal = `${avgDepth}°`;
       } else if (summary.station === "sandbag-lunges") {
-        thirdLabel = "Avg lean";
+        thirdLabel = "Lean";
         thirdVal = `${avgDepth}°`;
       } else if (summary.station === "burpee-broad-jumps") {
-        thirdLabel = "Avg drop";
+        thirdLabel = "Drop";
         thirdVal = `${avgDepth}%`;
       }
     }
 
     stats = [
-      { label: "Clean rate", value: cleanPct },
+      { label: "Clean", value: cleanPct },
       { label: "Pace", value: rpm },
       { label: thirdLabel, value: thirdVal },
     ];
   } else {
     stats = [
-      { label: "Duration", value: `${summary.durationSec}s` },
-      { label: "Focus cues", value: `${summary.topIssues.length}` },
-      { label: "Form", value: summary.topIssues.length === 0 ? "Solid" : "Review" },
+      { label: "Time", value: `${summary.durationSec}s` },
+      { label: "Cues", value: `${summary.topIssues.length}` },
+      { label: "Form", value: summary.topIssues.length === 0 ? "Solid" : "Check" },
     ];
   }
 
   const colW = 280;
   clearShadow();
   ctx.fillStyle = inkSoft;
-  ctx.fillRect(cx - colW / 2, rowTopY + 8, 2, 74);
-  ctx.fillRect(cx + colW / 2, rowTopY + 8, 2, 74);
+  ctx.fillRect(cx - colW / 2, valY - 42, 2, 76);
+  ctx.fillRect(cx + colW / 2, valY - 42, 2, 76);
 
-  applyShadow(16, 3);
+  applyShadow(14, 3);
   stats.forEach((cell, idx) => {
     const x = cx + (idx - 1) * colW;
     ctx.fillStyle = ink;
     ctx.font = `700 54px ${rounded}`;
-    ctx.fillText(cell.value, x, rowTopY + 52);
+    ctx.fillText(cell.value, x, valY);
 
     ctx.fillStyle = inkMuted;
-    ctx.font = `500 22px ${sans}`;
-    ctx.fillText(cell.label, x, rowTopY + 88);
+    ctx.font = `500 24px ${sans}`;
+    ctx.fillText(cell.label, x, lblY);
   });
 
-  // Short insight line
-  const extras: string[] = [];
-  if (isPenalty && summary.avgTempoSec) {
-    extras.push(`${summary.avgTempoSec.toFixed(1)}s avg rep`);
-  }
-  const trend = getShortTrendTag(summary);
-  if (trend) extras.push(trend);
-
-  if (extras.length > 0) {
-    applyShadow(14, 2);
+  // Optional athlete handle only (no tagline, no website URL)
+  if (username) {
+    applyShadow(12, 2);
     ctx.fillStyle = inkMuted;
-    ctx.font = `500 23px ${sans}`;
-    ctx.fillText(extras.slice(0, 2).join("  ·  "), cx, rowTopY + 148);
+    ctx.font = `500 26px ${sans}`;
+    ctx.fillText(`@${username}`, cx, 944);
   }
-
-  // Footer
-  const footerY = isPenalty && summary.reps.length > 0 ? 934 : 876;
-  clearShadow();
-  ctx.fillStyle = inkSoft;
-  ctx.fillRect(cx - 160, footerY, 320, 2);
-
-  applyShadow(14, 2);
-  ctx.fillStyle = accent;
-  ctx.font = `700 24px ${sans}`;
-  ctx.fillText(BRAND.tagline, cx, footerY + 46);
-
-  ctx.fillStyle = inkMuted;
-  ctx.font = `500 23px ${sans}`;
-  ctx.fillText(username ? `@${username}` : BRAND.host, cx, footerY + 84);
 
   return canvas;
 }
@@ -443,11 +366,7 @@ export function ShareSetCard({ summary, username }: ShareSetCardProps) {
         typeof navigator.canShare === "function" &&
         navigator.canShare({ files: [file] })
       ) {
-        await navigator.share({
-          title: `${BRAND.name} Story Sticker`,
-          text: BRAND.tagline,
-          files: [file],
-        });
+        await navigator.share({ files: [file] });
       } else {
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
@@ -459,7 +378,7 @@ export function ShareSetCard({ summary, username }: ShareSetCardProps) {
       setStatusMsg("Saved");
       setTimeout(() => setStatusMsg(null), 2000);
     } catch {
-      // User canceled share sheet
+      // Canceled share sheet
     }
   };
 
@@ -476,7 +395,7 @@ export function ShareSetCard({ summary, username }: ShareSetCardProps) {
         return;
       }
     } catch {
-      // Fallback to share/download
+      // Fallback
     }
     await handleShare();
   };
@@ -486,7 +405,7 @@ export function ShareSetCard({ summary, username }: ShareSetCardProps) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="ios-press inline-flex h-9 items-center gap-1.5 rounded-full bg-[#f2f2f7] px-4 text-[13px] font-semibold text-black hover:bg-[#e5e5ea]"
+        className="ios-press inline-flex h-9 items-center gap-1.5 rounded-full bg-white px-4 text-[13px] font-semibold text-black"
       >
         <Share className="h-3.5 w-3.5" />
         Share
@@ -498,7 +417,7 @@ export function ShareSetCard({ summary, username }: ShareSetCardProps) {
           <div
             role="dialog"
             aria-modal="true"
-            aria-label="Story Sticker"
+            aria-label="Share Sticker"
             className="animate-backdrop-in fixed inset-0 z-[90] flex items-end justify-center bg-black/50 p-0 backdrop-blur-md sm:items-center sm:p-4"
             onClick={() => setOpen(false)}
           >
@@ -514,7 +433,7 @@ export function ShareSetCard({ summary, username }: ShareSetCardProps) {
                     Story Sticker
                   </h3>
                   <p className="text-[12px] text-[#6e6e73]">
-                    Transparent PNG for your photo or video
+                    Transparent PNG for Instagram Stories
                   </p>
                 </div>
                 <button
@@ -543,7 +462,7 @@ export function ShareSetCard({ summary, username }: ShareSetCardProps) {
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={previewUrl}
-                    alt={`Transparent ${BRAND.name} story sticker`}
+                    alt={`Transparent ${BRAND.name} sticker`}
                     className="h-full w-full object-contain"
                   />
                 ) : (
@@ -553,7 +472,6 @@ export function ShareSetCard({ summary, username }: ShareSetCardProps) {
                 )}
               </div>
 
-              {/* Sliding iOS ink segmented toggle */}
               <div className="relative mt-3.5 grid grid-cols-2 rounded-full bg-[#f2f2f7] p-1">
                 <div
                   aria-hidden="true"
@@ -604,11 +522,11 @@ export function ShareSetCard({ summary, username }: ShareSetCardProps) {
                   type="button"
                   onClick={handleShare}
                   disabled={busy}
-                  className="ios-press inline-flex h-11 items-center justify-center gap-1.5 rounded-full bg-black text-[14px] font-semibold text-white disabled:opacity-50"
+                  className="ios-press inline-flex h-11 items-center justify-center gap-1.5 rounded-full bg-[#ff0033] text-[14px] font-semibold text-white disabled:opacity-50"
                 >
                   {statusMsg === "Saved" ? (
                     <>
-                      <Check className="h-4 w-4 text-[#34c759]" />
+                      <Check className="h-4 w-4" />
                       Saved
                     </>
                   ) : (

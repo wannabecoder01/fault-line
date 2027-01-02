@@ -194,6 +194,28 @@ export async function GET(request: Request) {
     };
   }).filter(Boolean);
 
+  const streakDays = computeStreakDays(rows.map((r) => r.created_at));
+
+  // Rolling 7-day weekly summary for the Strava-style Share Weekly sticker
+  const dayNames = ["S", "M", "T", "W", "T", "F", "S"];
+  const activeDaySet = new Set(validRows.map((r) => r.created_at.slice(0, 10)));
+  const weekDays: Array<{ label: string; iso: string; active: boolean }> = [];
+  const weekIsoSet = new Set<string>();
+  const nowUtc = new Date();
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(Date.UTC(nowUtc.getUTCFullYear(), nowUtc.getUTCMonth(), nowUtc.getUTCDate()));
+    d.setUTCDate(d.getUTCDate() - i);
+    const iso = d.toISOString().slice(0, 10);
+    weekIsoSet.add(iso);
+    weekDays.push({ label: dayNames[d.getUTCDay()], iso, active: activeDaySet.has(iso) });
+  }
+  const weekRows = validRows.filter((r) => weekIsoSet.has(r.created_at.slice(0, 10)));
+  const weekReps = weekRows.reduce((a, r) => a + r.total_reps, 0);
+  const weekCleanReps = weekRows.reduce((a, r) => a + r.clean_reps, 0);
+  const weekPenaltySec = weekRows.reduce((a, r) => a + r.estimated_penalty_sec, 0);
+  const weekDurationSec = weekRows.reduce((a, r) => a + r.duration_sec, 0);
+  const weekStations = new Set(weekRows.map((r) => r.station_id)).size;
+
   return NextResponse.json(
     {
       scope: user ? "account" : "device",
@@ -206,8 +228,20 @@ export async function GET(request: Request) {
         totalPenaltySec,
         cleanRatePct,
         trendDeltaPct,
-        streakDays: computeStreakDays(rows.map((r) => r.created_at)),
+        streakDays,
         stationsCovered: uniqueStations.size,
+      },
+      weekly: {
+        sets: weekRows.length,
+        totalReps: weekReps,
+        cleanReps: weekCleanReps,
+        cleanRatePct: weekReps > 0 ? Math.round((weekCleanReps / weekReps) * 100) : null,
+        penaltySec: weekPenaltySec,
+        durationSec: weekDurationSec,
+        stationsCovered: weekStations,
+        activeDaysCount: weekDays.filter((d) => d.active).length,
+        streakDays,
+        days: weekDays,
       },
       stations,
       recentSessions: rows.slice(0, 30),

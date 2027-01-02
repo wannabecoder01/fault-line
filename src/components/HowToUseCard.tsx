@@ -52,12 +52,12 @@ export function HowToUseCard({
   const [progress, setProgress] = useState(14);
   const [showFallbackSkip, setShowFallbackSkip] = useState(false);
 
-  // Install prompt detection (1-tap native prompt on Android/Chrome, iOS Safari sheet on iPhone)
+  // Add to Home Screen state
   const [deferredPrompt, setDeferredPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
   const [isStandalone, setIsStandalone] = useState(false);
-  const [isIos, setIsIos] = useState(false);
   const [installedNow, setInstalledNow] = useState(false);
+  const [showIosGuide, setShowIosGuide] = useState(false);
 
   const touchStartXRef = useRef<number | null>(null);
   const touchStartYRef = useRef<number | null>(null);
@@ -69,7 +69,6 @@ export function HowToUseCard({
       window.matchMedia?.("(display-mode: standalone)").matches ||
       (navigator as Navigator & { standalone?: boolean }).standalone === true;
     setIsStandalone(Boolean(standalone));
-    setIsIos(/iPad|iPhone|iPod/i.test(navigator.userAgent));
 
     const onBeforeInstall = (e: Event) => {
       e.preventDefault();
@@ -108,6 +107,7 @@ export function HowToUseCard({
       setDragOffsetPx(0);
       setPhase("carousel");
       setShowFallbackSkip(false);
+      setShowIosGuide(false);
     }
   }, [open]);
 
@@ -197,15 +197,20 @@ export function HowToUseCard({
     setPhase("loading");
   };
 
-  const handleInstallClick = async () => {
-    if (!deferredPrompt) return;
-    await deferredPrompt.prompt();
-    const choice = await deferredPrompt.userChoice.catch(() => null);
-    if (choice?.outcome === "accepted") {
-      setInstalledNow(true);
-      setIsStandalone(true);
+  const handleSingleTapInstall = async () => {
+    if (deferredPrompt) {
+      await deferredPrompt.prompt();
+      const choice = await deferredPrompt.userChoice.catch(() => null);
+      if (choice?.outcome === "accepted") {
+        setInstalledNow(true);
+        setIsStandalone(true);
+      }
+      setDeferredPrompt(null);
+      return;
     }
-    setDeferredPrompt(null);
+    // On iPhone Safari, Apple blocks programmatic JS installation.
+    // Reveal the crisp native visual steps right in place.
+    setShowIosGuide(true);
   };
 
   const handleAuthFromGuide = (tab: "login" | "signup") => {
@@ -256,7 +261,7 @@ export function HowToUseCard({
 
   if (!open || typeof document === "undefined") return null;
 
-  // Full-screen Apple-style loading handoff after final slide
+  // Full-screen Apple-style loading handoff after Slide 4
   if (phase === "loading") {
     const statusText =
       modelStatus === "ready" || progress >= 100
@@ -283,9 +288,6 @@ export function HowToUseCard({
           <h2 className="font-rounded mt-5 text-[30px] font-bold tracking-[-0.03em] text-black">
             {BRAND.name}
           </h2>
-          <p className="mt-1 text-[13px] font-medium text-[#6e6e73]">
-            {BRAND.tagline}
-          </p>
 
           <div className="mt-8 w-full">
             <div className="mb-2 flex items-center justify-between text-[13px]">
@@ -335,10 +337,9 @@ export function HowToUseCard({
         className="animate-sheet-in w-full max-w-[400px] overflow-hidden rounded-t-[28px] bg-white px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-3 shadow-2xl sm:rounded-[28px] sm:pb-6 sm:pt-4"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* iOS grab handle */}
         <div className="mx-auto mb-3 h-1 w-9 rounded-full bg-[#d1d1d6] sm:hidden" />
 
-        {/* Slim top story-style progress segments */}
+        {/* Segmented Story progress bar */}
         <div className="flex items-center gap-1.5">
           {Array.from({ length: TOTAL_SLIDES }).map((_, idx) => (
             <button
@@ -357,7 +358,6 @@ export function HowToUseCard({
           ))}
         </div>
 
-        {/* Dismiss row */}
         <div className="mt-2.5 flex items-center justify-between">
           <span className="text-[12px] font-medium text-[#8e8e93]">
             {slideIdx + 1} of {TOTAL_SLIDES}
@@ -372,7 +372,7 @@ export function HowToUseCard({
           </button>
         </div>
 
-        {/* Swipeable track */}
+        {/* Swipeable track: 1. Sign In → 2. Add to Home Screen → 3. Camera Setup → 4. Avoid */}
         <div
           className="mt-2 overflow-hidden touch-pan-y select-none"
           onTouchStart={handleTouchStart}
@@ -389,7 +389,120 @@ export function HowToUseCard({
               transform: `translateX(calc(-${slideIdx * 100}% + ${dragOffsetPx}px))`,
             }}
           >
-            {/* Slide 1: Camera placement */}
+            {/* SLIDE 1: Sign in / Create Account */}
+            <div className="w-full shrink-0 py-2 pr-1">
+              <div className="flex h-12 w-12 items-center justify-center rounded-[14px] bg-[#f2f2f7] text-black">
+                {user ? (
+                  <UserCheck className="h-6 w-6 text-[#34c759]" />
+                ) : (
+                  <UserPlus className="h-6 w-6" />
+                )}
+              </div>
+              <h2 className="mt-4 text-[26px] font-bold leading-tight tracking-[-0.025em] text-black">
+                {user ? `Hi, @${user.displayName}` : `Welcome to ${BRAND.name}`}
+              </h2>
+              <p className="mt-1.5 text-[15px] leading-snug text-[#6e6e73]">
+                {user
+                  ? "Your sets and weekly streak sync across devices."
+                  : "Sign in to save sets, track streaks, and join the leaderboard."}
+              </p>
+
+              <div className="mt-5 space-y-2.5">
+                {user ? (
+                  <div className="flex items-center gap-2.5 rounded-[16px] bg-[#34c759]/10 px-4 py-3.5 text-[14px] font-medium text-[#1b7f36]">
+                    <CheckCircle2 className="h-5 w-5 shrink-0" />
+                    Account synced and ready
+                  </div>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleAuthFromGuide("signup")}
+                      className="ios-press inline-flex h-12 w-full items-center justify-center rounded-full bg-[#ff0033] text-[15px] font-semibold text-white"
+                    >
+                      Create free account
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleAuthFromGuide("login")}
+                      className="ios-press inline-flex h-12 w-full items-center justify-center rounded-full bg-[#f2f2f7] text-[15px] font-semibold text-black"
+                    >
+                      Sign in
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {/* SLIDE 2: Add to Home Screen (Single-press button) */}
+            <div className="w-full shrink-0 py-2 pr-1">
+              <div className="flex h-12 w-12 items-center justify-center rounded-[14px] bg-black text-white">
+                <Smartphone className="h-6 w-6" />
+              </div>
+              <h2 className="mt-4 text-[26px] font-bold leading-tight tracking-[-0.025em] text-black">
+                Add to Home Screen
+              </h2>
+              <p className="mt-1.5 text-[15px] leading-snug text-[#6e6e73]">
+                Launch {BRAND.name} full-screen with no browser bar.
+              </p>
+
+              <div className="mt-5 space-y-3">
+                {isStandalone || installedNow ? (
+                  <div className="flex items-center gap-2.5 rounded-[16px] bg-[#34c759]/10 px-4 py-3.5 text-[15px] font-medium text-[#1b7f36]">
+                    <CheckCircle2 className="h-5 w-5 shrink-0" />
+                    Installed on your Home Screen
+                  </div>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleSingleTapInstall}
+                      className="ios-press inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[#ff0033] text-[15px] font-semibold text-white"
+                    >
+                      <Download className="h-4 w-4" />
+                      Add to Home Screen
+                    </button>
+
+                    {showIosGuide && !deferredPrompt && (
+                      <ol className="animate-slide-up space-y-2.5 rounded-[16px] bg-[#f2f2f7] p-3.5 text-[14px] text-black">
+                        <li className="flex items-center gap-2.5">
+                          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] bg-white shadow-xs">
+                            <Share className="h-3.5 w-3.5 text-[#007aff]" />
+                          </span>
+                          <span>
+                            Tap <strong className="font-semibold">Share</strong> in Safari
+                          </span>
+                        </li>
+                        <li className="flex items-center gap-2.5">
+                          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] bg-white shadow-xs">
+                            <PlusSquare className="h-3.5 w-3.5 text-black" />
+                          </span>
+                          <span>
+                            Choose <strong className="font-semibold">Add to Home Screen</strong>
+                          </span>
+                        </li>
+                        <li className="flex items-center gap-2.5">
+                          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] bg-white shadow-xs">
+                            <Check className="h-3.5 w-3.5 text-[#34c759]" />
+                          </span>
+                          <span>
+                            Tap <strong className="font-semibold">Add</strong>
+                          </span>
+                        </li>
+                      </ol>
+                    )}
+
+                    {!showIosGuide && !deferredPrompt && (
+                      <p className="text-center text-[12px] text-[#8e8e93]">
+                        One tap opens install (or Safari steps on iPhone).
+                      </p>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+
+            {/* SLIDE 3: Set up your camera */}
             <div className="w-full shrink-0 py-2 pr-1">
               <div className="flex h-12 w-12 items-center justify-center rounded-[14px] bg-[#f2f2f7] text-black">
                 <Camera className="h-6 w-6" />
@@ -414,7 +527,7 @@ export function HowToUseCard({
               </div>
             </div>
 
-            {/* Slide 2: What to avoid */}
+            {/* SLIDE 4: What to avoid */}
             <div className="w-full shrink-0 py-2 pr-1">
               <div className="flex h-12 w-12 items-center justify-center rounded-[14px] bg-[#ff0033]/10 text-[#ff0033]">
                 <AlertTriangle className="h-6 w-6" />
@@ -423,7 +536,7 @@ export function HowToUseCard({
                 Avoid bad reads
               </h2>
               <p className="mt-1.5 text-[15px] leading-snug text-[#6e6e73]">
-                These are the most common reasons a clip miscounts.
+                Quick things that cause missed reps or wrong calls.
               </p>
 
               <div className="mt-5 divide-y divide-[#e5e5ea] rounded-[16px] bg-[#f2f2f7] px-4">
@@ -441,122 +554,10 @@ export function HowToUseCard({
                 </div>
               </div>
             </div>
-
-            {/* Slide 3: Add to Home Screen (native iOS & Android flows) */}
-            <div className="w-full shrink-0 py-2 pr-1">
-              <div className="flex h-12 w-12 items-center justify-center rounded-[14px] bg-black text-white">
-                <Smartphone className="h-6 w-6" />
-              </div>
-              <h2 className="mt-4 text-[26px] font-bold leading-tight tracking-[-0.025em] text-black">
-                Add to Home Screen
-              </h2>
-              <p className="mt-1.5 text-[15px] leading-snug text-[#6e6e73]">
-                Opens full-screen like a native app with no browser bar.
-              </p>
-
-              <div className="mt-5 rounded-[16px] bg-[#f2f2f7] p-4">
-                {isStandalone || installedNow ? (
-                  <div className="flex items-center gap-3 py-2 text-[15px] font-medium text-black">
-                    <CheckCircle2 className="h-5 w-5 shrink-0 text-[#34c759]" />
-                    Already installed on your Home Screen.
-                  </div>
-                ) : deferredPrompt ? (
-                  <div className="space-y-3">
-                    <p className="text-[14px] text-[#6e6e73]">
-                      Install {BRAND.name} in one tap for faster opens and gym access.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={handleInstallClick}
-                      className="ios-press inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-black text-[15px] font-semibold text-white"
-                    >
-                      <Download className="h-4 w-4" />
-                      Add to Home Screen
-                    </button>
-                  </div>
-                ) : (
-                  <ol className="space-y-3 text-[15px] text-black">
-                    <li className="flex items-center gap-3">
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-white shadow-xs">
-                        <Share className="h-4 w-4 text-[#007aff]" />
-                      </span>
-                      <span>
-                        Tap <strong className="font-semibold">Share</strong> in Safari
-                        {isIos ? " at the bottom" : ""}
-                      </span>
-                    </li>
-                    <li className="flex items-center gap-3">
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-white shadow-xs">
-                        <PlusSquare className="h-4 w-4 text-black" />
-                      </span>
-                      <span>
-                        Pick <strong className="font-semibold">Add to Home Screen</strong>
-                      </span>
-                    </li>
-                    <li className="flex items-center gap-3">
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-white shadow-xs">
-                        <Check className="h-4 w-4 text-[#34c759]" />
-                      </span>
-                      <span>
-                        Tap <strong className="font-semibold">Add</strong>
-                      </span>
-                    </li>
-                  </ol>
-                )}
-              </div>
-            </div>
-
-            {/* Slide 4: Optional Account (Apple HIG style) */}
-            <div className="w-full shrink-0 py-2 pr-1">
-              <div className="flex h-12 w-12 items-center justify-center rounded-[14px] bg-[#f2f2f7] text-black">
-                {user ? (
-                  <UserCheck className="h-6 w-6 text-[#34c759]" />
-                ) : (
-                  <UserPlus className="h-6 w-6" />
-                )}
-              </div>
-              <h2 className="mt-4 text-[26px] font-bold leading-tight tracking-[-0.025em] text-black">
-                {user ? "You're all set" : "Save your progress"}
-              </h2>
-              <p className="mt-1.5 text-[15px] leading-snug text-[#6e6e73]">
-                {user
-                  ? `Signed in as @${user.displayName}. Your sets sync automatically.`
-                  : "Keep your history across devices and appear on the leaderboard."}
-              </p>
-
-              <div className="mt-5 space-y-2.5">
-                {user ? (
-                  <div className="flex items-center gap-2.5 rounded-[16px] bg-[#34c759]/10 px-4 py-3.5 text-[14px] font-medium text-[#1b7f36]">
-                    <CheckCircle2 className="h-5 w-5 shrink-0" />
-                    Synced and ready to train
-                  </div>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => handleAuthFromGuide("signup")}
-                      className="ios-press inline-flex h-12 w-full items-center justify-center rounded-full bg-[#ff0033] text-[15px] font-semibold text-white"
-                    >
-                      Create free account
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleAuthFromGuide("login")}
-                      className="ios-press inline-flex h-12 w-full items-center justify-center rounded-full bg-[#f2f2f7] text-[15px] font-semibold text-black"
-                    >
-                      Sign in
-                    </button>
-                    <p className="pt-1 text-center text-[12px] text-[#8e8e93]">
-                      Or tap below to start right away as a guest.
-                    </p>
-                  </>
-                )}
-              </div>
-            </div>
           </div>
         </div>
 
-        {/* Footer status + primary button */}
+        {/* Footer status + controls */}
         <div className="mt-5 flex items-center justify-between text-[12px] text-[#8e8e93]">
           <span className="inline-flex items-center gap-1.5">
             {modelStatus === "ready" ? (
@@ -583,7 +584,7 @@ export function HowToUseCard({
           ) : (
             <button
               type="button"
-              onClick={finishAndClose}
+              onClick={() => setSlideIdx(1)}
               className="ios-press inline-flex h-12 items-center justify-center rounded-full px-4 text-[15px] font-medium text-[#6e6e73]"
             >
               Skip
@@ -596,7 +597,7 @@ export function HowToUseCard({
               onClick={handleEnter}
               className="ios-press inline-flex h-12 flex-1 items-center justify-center rounded-full bg-black text-[15px] font-semibold text-white"
             >
-              {user ? "Start Training" : "Continue as Guest"}
+              Enter {BRAND.name}
             </button>
           ) : (
             <button

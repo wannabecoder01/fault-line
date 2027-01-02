@@ -8,6 +8,7 @@ import { FAULT_LABELS } from "@/lib/pose-analyzers";
 import { ActivityRing } from "./ActivityRing";
 import type { ClientUser } from "./AuthModal";
 import { LeaderboardView } from "./LeaderboardView";
+import { ShareWeeklyCard, type WeeklyProgressData } from "./ShareWeeklyCard";
 
 interface StationProgress {
   stationId: HyroxStationId;
@@ -43,6 +44,7 @@ interface ProgressResponse {
     streakDays: number;
     stationsCovered: number;
   };
+  weekly?: WeeklyProgressData;
   stations: StationProgress[];
   recentSessions: Array<{
     id: string;
@@ -180,13 +182,15 @@ export function ProgressView({ user, onOpenAuth }: ProgressViewProps) {
           <section className="ios-dark-card p-5 text-white sm:p-6">
             <div className="flex items-center justify-between gap-5">
               <div className="min-w-0 flex-1 space-y-4">
-                <div>
-                  <p className="text-[13px] font-medium text-white/60">
-                    {user ? `@${user.displayName}` : "This device"}
-                  </p>
-                  <h2 className="mt-0.5 text-[24px] font-bold tracking-[-0.02em] text-white">
-                    {hasCleanPct ? `${cleanPct}% clean form` : "Start tracking"}
-                  </h2>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[13px] font-medium text-white/60">
+                      {user ? `@${user.displayName}` : "This device"}
+                    </p>
+                    <h2 className="mt-0.5 text-[24px] font-bold tracking-[-0.02em] text-white">
+                      {hasCleanPct ? `${cleanPct}% clean form` : "Start tracking"}
+                    </h2>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-3 gap-3">
@@ -234,20 +238,35 @@ export function ProgressView({ user, onOpenAuth }: ProgressViewProps) {
               />
             </div>
 
-            {!user && (
-              <div className="mt-5 flex items-center justify-between gap-3 border-t border-white/10 pt-4">
-                <p className="text-[12px] text-white/65">
-                  Sign in to sync sets and join the leaderboard.
-                </p>
-                <button
-                  type="button"
-                  onClick={onOpenAuth}
-                  className="ios-press shrink-0 rounded-full bg-white px-4 py-1.5 text-[12px] font-semibold text-black"
-                >
-                  Sign in
-                </button>
+            {(data?.weekly && (data.weekly.sets > 0 || data.weekly.streakDays > 0)) || !user ? (
+              <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
+                {data?.weekly && (data.weekly.sets > 0 || data.weekly.streakDays > 0) ? (
+                  <>
+                    <p className="text-[12px] text-white/65">
+                      {data.weekly.sets} {data.weekly.sets === 1 ? "set" : "sets"} this week ·{" "}
+                      {data.weekly.streakDays}d streak
+                    </p>
+                    <ShareWeeklyCard
+                      weekly={data.weekly}
+                      username={user?.displayName ?? null}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <p className="text-[12px] text-white/65">
+                      Sign in to sync sets and join the leaderboard.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={onOpenAuth}
+                      className="ios-press shrink-0 rounded-full bg-white px-4 py-1.5 text-[12px] font-semibold text-black"
+                    >
+                      Sign in
+                    </button>
+                  </>
+                )}
               </div>
-            )}
+            ) : null}
           </section>
 
           {/* Stations Breakdown */}
