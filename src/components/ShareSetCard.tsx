@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, Copy, Share2, X } from "lucide-react";
+import { Check, Copy, Share, X } from "lucide-react";
+import { BRAND } from "@/lib/brand";
 import { HYROX_STATION_MAP } from "@/lib/hyrox-rules";
 import type { HyroxSessionSummary } from "@/lib/pose-analyzers";
 
@@ -46,47 +47,25 @@ function formatShortDate(iso: string): string {
   try {
     const d = new Date(iso);
     const day = d.getDate();
-    const month = d.toLocaleString("en-US", { month: "short" }).toUpperCase();
-    const year = d.getFullYear();
-    return `${day} ${month} ${year}`;
+    const month = d.toLocaleString("en-US", { month: "short" });
+    return `${day} ${month} ${d.getFullYear()}`;
   } catch {
     return "";
   }
 }
 
-function getResolvedFonts(): { sans: string; mono: string } {
-  if (typeof window === "undefined") {
-    return {
-      sans: "system-ui, -apple-system, sans-serif",
-      mono: "ui-monospace, monospace",
-    };
-  }
-  const bodyFont = getComputedStyle(document.body).fontFamily;
-  const rootStyle = getComputedStyle(document.documentElement);
-  const jakarta = rootStyle.getPropertyValue("--font-plus-jakarta").trim();
-  const jetbrains = rootStyle.getPropertyValue("--font-jetbrains-mono").trim();
-  return {
-    sans: jakarta
-      ? `${jakarta}, system-ui, -apple-system, sans-serif`
-      : bodyFont || "system-ui, -apple-system, sans-serif",
-    mono: jetbrains
-      ? `${jetbrains}, ui-monospace, monospace`
-      : "ui-monospace, monospace",
-  };
-}
-
 function getShortTrendTag(summary: HyroxSessionSummary): string | null {
   const drift = summary.fatigueDriftNote ?? "";
   if (drift) {
-    if (/held steady|held across|solid posture/i.test(drift)) return "DEPTH STEADY";
-    if (/fatigue drift.*shallower/i.test(drift)) return "SLIGHT DEPTH FADE";
-    if (/fatigue drift.*leaned/i.test(drift)) return "LATE LEAN DRIFT";
-    if (/fatigue drift.*drop/i.test(drift)) return "LATE DROP FADE";
+    if (/held steady|held across|solid posture/i.test(drift)) return "Depth steady";
+    if (/fatigue drift.*shallower/i.test(drift)) return "Depth faded late";
+    if (/fatigue drift.*leaned/i.test(drift)) return "Lean drift late";
+    if (/fatigue drift.*drop/i.test(drift)) return "Drop faded late";
   }
   const tempo = summary.tempoNote ?? "";
-  if (/consistent pace/i.test(tempo)) return "EVEN PACE";
-  if (/sped up/i.test(tempo)) return "NEGATIVE SPLIT";
-  if (/slowed late/i.test(tempo)) return "PACE FADED LATE";
+  if (/consistent pace/i.test(tempo)) return "Even pace";
+  if (/sped up/i.test(tempo)) return "Negative split";
+  if (/slowed late/i.test(tempo)) return "Slowed late";
   return null;
 }
 
@@ -103,25 +82,28 @@ function buildStickerCanvas(
   const ctx = canvas.getContext("2d");
   if (!ctx) return canvas;
 
-  // Ensure pure alpha transparency (zero background fill, Strava sticker style).
   ctx.clearRect(0, 0, W, H);
 
-  const { sans, mono } = getResolvedFonts();
+  const sans =
+    '-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", system-ui, sans-serif';
+  const rounded =
+    'ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, system-ui, sans-serif';
+
   const station = HYROX_STATION_MAP[summary.station];
   const isPenalty = station.analysisMode === "penalty_check";
   const hasFlag = summary.estimatedPenaltySec > 0 || summary.riskReps > 0;
   const isLight = theme === "light";
 
-  const ink = isLight ? "#FFFFFF" : "#141413";
-  const inkMuted = isLight ? "rgba(255,255,255,0.78)" : "rgba(20,20,19,0.68)";
-  const inkSoft = isLight ? "rgba(255,255,255,0.28)" : "rgba(20,20,19,0.22)";
-  const pillCleanBg = isLight ? "rgba(255,255,255,0.18)" : "rgba(20,20,19,0.08)";
-  const pillCleanStroke = isLight ? "rgba(255,255,255,0.42)" : "rgba(20,20,19,0.26)";
-  const accent = isLight ? "#FF2E51" : "#D20A2E";
+  const ink = isLight ? "#FFFFFF" : "#000000";
+  const inkMuted = isLight ? "rgba(255,255,255,0.78)" : "rgba(0,0,0,0.62)";
+  const inkSoft = isLight ? "rgba(255,255,255,0.26)" : "rgba(0,0,0,0.16)";
+  const pillCleanBg = isLight ? "rgba(52,199,89,0.24)" : "rgba(52,199,89,0.14)";
+  const pillCleanStroke = isLight ? "rgba(52,199,89,0.65)" : "rgba(52,199,89,0.45)";
+  const cleanGreen = isLight ? "#30D158" : "#248A3D";
+  const accent = isLight ? "#FF1A45" : "#FF0033";
 
-  // Soft legibility shadow so transparent overlays stay crisp over bright or busy photos.
   const applyShadow = (blur = 20, offsetY = 4) => {
-    ctx.shadowColor = isLight ? "rgba(0,0,0,0.52)" : "rgba(255,255,255,0.65)";
+    ctx.shadowColor = isLight ? "rgba(0,0,0,0.52)" : "rgba(255,255,255,0.7)";
     ctx.shadowBlur = blur;
     ctx.shadowOffsetX = 0;
     ctx.shadowOffsetY = offsetY;
@@ -137,100 +119,103 @@ function buildStickerCanvas(
   ctx.textBaseline = "alphabetic";
   const cx = W / 2;
 
-  // ── 1. Brand Pulse Mark + Wordmark ──────────────────────────────────────────
+  // Brand squircle mark + FaultFit wordmark
   applyShadow(14, 2);
-  ctx.font = `700 30px ${sans}`;
-  const brandText = "FAULT LINE";
+  ctx.font = `700 32px ${rounded}`;
+  const brandText = BRAND.name;
   const brandW = ctx.measureText(brandText).width;
-  const iconSize = 36;
+  const iconSize = 38;
   const brandGap = 14;
   const startBrandX = cx - (iconSize + brandGap + brandW) / 2;
 
-  // Minimal rounded pulse mark (matches app logo geometry)
   ctx.strokeStyle = ink;
   ctx.lineWidth = 3.2;
-  drawRoundedRect(ctx, startBrandX, 82, iconSize, iconSize, 9);
+  drawRoundedRect(ctx, startBrandX, 82, iconSize, iconSize, 10);
   ctx.stroke();
 
   ctx.beginPath();
   ctx.lineWidth = 3.2;
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
-  ctx.moveTo(startBrandX + 7, 100);
-  ctx.lineTo(startBrandX + 12, 100);
+  ctx.moveTo(startBrandX + 6, 102);
+  ctx.lineTo(startBrandX + 12, 102);
   ctx.lineTo(startBrandX + 16, 92);
-  ctx.lineTo(startBrandX + 20, 108);
-  ctx.lineTo(startBrandX + 24, 101);
-  ctx.lineTo(startBrandX + 29, 101);
+  ctx.lineTo(startBrandX + 20, 111);
+  ctx.lineTo(startBrandX + 24, 102);
+  ctx.lineTo(startBrandX + 32, 102);
   ctx.stroke();
 
+  clearShadow();
+  ctx.fillStyle = accent;
+  ctx.beginPath();
+  ctx.arc(startBrandX + 20, 111, 3.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  applyShadow(14, 2);
   ctx.textAlign = "left";
   ctx.fillStyle = ink;
-  ctx.fillText(brandText, startBrandX + iconSize + brandGap, 111);
+  ctx.fillText(brandText, startBrandX + iconSize + brandGap, 112);
 
-  // Station eyebrow (no misleading race target like "100 REPS"!)
+  // Station title + performed summary (never misleading race targets)
   ctx.textAlign = "center";
-  ctx.fillStyle = inkMuted;
-  ctx.font = `600 22px ${mono}`;
-  ctx.fillText(`STATION 0${station.order}  ·  HYROX`, cx, 166);
-
-  // ── 2. Station Name + Actual Performed Summary ──────────────────────────────
   applyShadow(22, 4);
-  ctx.fillStyle = ink;
-  const titleSize = station.name.length > 14 ? 68 : 84;
+  const titleSize = station.name.length > 14 ? 70 : 88;
   ctx.font = `700 ${titleSize}px ${sans}`;
-  ctx.fillText(station.name, cx, 260);
+  ctx.fillText(station.name, cx, 238);
 
   const dateStr = formatShortDate(summary.createdAt);
   const subParts = isPenalty
-    ? [`${summary.totalReps} ${summary.totalReps === 1 ? "REP" : "REPS"}`, `${summary.durationSec}S`, dateStr]
-    : [`${summary.durationSec}S CHECK`, summary.source.toUpperCase(), dateStr];
+    ? [
+        `${summary.totalReps} ${summary.totalReps === 1 ? "rep" : "reps"}`,
+        `${summary.durationSec}s`,
+        dateStr,
+      ]
+    : [`${summary.durationSec}s set`, dateStr];
   ctx.fillStyle = inkMuted;
-  ctx.font = `500 24px ${mono}`;
-  ctx.fillText(subParts.filter(Boolean).join("  ·  "), cx, 308);
+  ctx.font = `500 26px ${sans}`;
+  ctx.fillText(subParts.filter(Boolean).join("  ·  "), cx, 286);
 
-  // ── 3. Strava-Style Giant Hero Stat ─────────────────────────────────────────
+  // Hero stat
   applyShadow(28, 6);
   ctx.fillStyle = ink;
   if (isPenalty) {
-    ctx.font = `700 210px ${mono}`;
-    ctx.fillText(`${summary.cleanReps}/${summary.totalReps}`, cx, 502);
+    ctx.font = `700 216px ${rounded}`;
+    ctx.fillText(`${summary.cleanReps}/${summary.totalReps}`, cx, 492);
   } else {
-    ctx.font = `700 184px ${mono}`;
-    ctx.fillText(formatClock(summary.durationSec), cx, 496);
+    ctx.font = `700 188px ${rounded}`;
+    ctx.fillText(formatClock(summary.durationSec), cx, 488);
   }
 
   applyShadow(14, 2);
   ctx.fillStyle = inkMuted;
-  ctx.font = `600 27px ${mono}`;
-  ctx.fillText(isPenalty ? "CLEAN REPS" : "SET CHECKED", cx, 554);
+  ctx.font = `600 28px ${sans}`;
+  ctx.fillText(isPenalty ? "Clean reps" : "Set checked", cx, 544);
 
-  // ── 4. Status Pill (Cherry Red strictly for flags / penalties) ──────────────
+  // Semantic status pill
   const pillText = isPenalty
     ? hasFlag
       ? summary.station === "wall-balls"
-        ? `${summary.riskReps} REP${summary.riskReps === 1 ? "" : "S"} FLAGGED`
-        : `+${summary.estimatedPenaltySec}S PENALTY RISK`
-      : "0S PENALTY  ·  CLEAN SET"
+        ? `${summary.riskReps} ${summary.riskReps === 1 ? "rep" : "reps"} flagged`
+        : `+${summary.estimatedPenaltySec}s penalty risk`
+      : "Clean set"
     : summary.topIssues.length === 0
-      ? "LOCKED IN  ·  NO CUES"
-      : `${summary.topIssues.length} FOCUS CUE${summary.topIssues.length === 1 ? "" : "S"}`;
+      ? "Solid form"
+      : `${summary.topIssues.length} focus ${summary.topIssues.length === 1 ? "cue" : "cues"}`;
 
-  ctx.font = `600 24px ${mono}`;
-  const pillW = Math.max(320, ctx.measureText(pillText).width + 68);
+  ctx.font = `600 26px ${sans}`;
+  const pillW = Math.max(240, ctx.measureText(pillText).width + 68);
   const pillH = 54;
   const pillX = cx - pillW / 2;
-  const pillY = 584;
+  const pillY = 578;
+
+  const isWarnPill =
+    (hasFlag && isPenalty) || (!isPenalty && summary.topIssues.length > 0);
 
   clearShadow();
-  if (hasFlag && isPenalty) {
-    ctx.shadowColor = "rgba(210,10,46,0.35)";
+  if (isWarnPill) {
+    ctx.shadowColor = "rgba(255,0,51,0.35)";
     ctx.shadowBlur = 18;
     ctx.shadowOffsetY = 4;
-    ctx.fillStyle = accent;
-    drawRoundedRect(ctx, pillX, pillY, pillW, pillH, 27);
-    ctx.fill();
-  } else if (!isPenalty && summary.topIssues.length > 0) {
     ctx.fillStyle = accent;
     drawRoundedRect(ctx, pillX, pillY, pillW, pillH, 27);
     ctx.fill();
@@ -244,47 +229,42 @@ function buildStickerCanvas(
   }
 
   clearShadow();
-  ctx.fillStyle =
-    (hasFlag && isPenalty) || (!isPenalty && summary.topIssues.length > 0)
-      ? "#FFFFFF"
-      : ink;
+  ctx.fillStyle = isWarnPill ? "#FFFFFF" : cleanGreen;
   ctx.fillText(pillText, cx, pillY + 36);
 
-  // ── 5. Rep-by-Rep Visual Strip (Flex-worthy Strava detail) ──────────────────
+  // Rep-by-rep visual bar strip
   if (isPenalty && summary.reps.length > 0) {
-    const stripY = 672;
+    const stripY = 670;
     if (summary.reps.length <= 20) {
       const count = summary.reps.length;
       const gap = count > 12 ? 10 : 14;
       const barW = Math.min(54, Math.max(18, Math.floor((680 - gap * (count - 1)) / count)));
-      const barH = 14;
       const totalW = count * barW + (count - 1) * gap;
       const startX = cx - totalW / 2;
 
       applyShadow(10, 2);
       summary.reps.forEach((rep, idx) => {
-        ctx.fillStyle = rep.outcome === "risk" ? accent : ink;
-        drawRoundedRect(ctx, startX + idx * (barW + gap), stripY, barW, barH, 7);
+        ctx.fillStyle = rep.outcome === "risk" ? accent : cleanGreen;
+        drawRoundedRect(ctx, startX + idx * (barW + gap), stripY, barW, 14, 7);
         ctx.fill();
       });
     } else {
       const trackW = 540;
-      const trackH = 14;
       const tx = cx - trackW / 2;
       const cleanFrac = summary.cleanReps / Math.max(1, summary.totalReps);
       ctx.fillStyle = accent;
-      drawRoundedRect(ctx, tx, stripY, trackW, trackH, 7);
+      drawRoundedRect(ctx, tx, stripY, trackW, 14, 7);
       ctx.fill();
       if (cleanFrac > 0) {
-        ctx.fillStyle = ink;
-        drawRoundedRect(ctx, tx, stripY, trackW * cleanFrac, trackH, 7);
+        ctx.fillStyle = cleanGreen;
+        drawRoundedRect(ctx, tx, stripY, trackW * cleanFrac, 14, 7);
         ctx.fill();
       }
     }
   }
 
-  // ── 6. Three-Column Athlete Metrics Row ─────────────────────────────────────
-  const rowTopY = isPenalty && summary.reps.length > 0 ? 740 : 696;
+  // Three-column metrics row
+  const rowTopY = isPenalty && summary.reps.length > 0 ? 742 : 696;
   let stats: Array<{ label: string; value: string }>;
 
   if (isPenalty) {
@@ -296,7 +276,6 @@ function buildStickerCanvas(
       summary.durationSec >= 2 && summary.totalReps >= 1
         ? `${Math.round((summary.totalReps / summary.durationSec) * 60)} rpm`
         : "—";
-
     const depthNums = summary.reps
       .map((r) => r.depthMetric)
       .filter((v): v is number => typeof v === "number");
@@ -305,43 +284,36 @@ function buildStickerCanvas(
         ? Math.round(depthNums.reduce((a, b) => a + b, 0) / depthNums.length)
         : null;
 
-    let thirdLabel = "AVG REP";
+    let thirdLabel = "Avg rep";
     let thirdVal = summary.avgTempoSec ? `${summary.avgTempoSec.toFixed(1)}s` : "—";
     if (avgDepth !== null) {
       if (summary.station === "wall-balls") {
-        thirdLabel = "AVG DEPTH";
+        thirdLabel = "Avg depth";
         thirdVal = `${avgDepth}°`;
       } else if (summary.station === "sandbag-lunges") {
-        thirdLabel = "AVG LEAN";
+        thirdLabel = "Avg lean";
         thirdVal = `${avgDepth}°`;
       } else if (summary.station === "burpee-broad-jumps") {
-        thirdLabel = "AVG DROP";
+        thirdLabel = "Avg drop";
         thirdVal = `${avgDepth}%`;
       }
     }
 
     stats = [
-      { label: "CLEAN RATE", value: cleanPct },
-      { label: "PACE", value: rpm },
+      { label: "Clean rate", value: cleanPct },
+      { label: "Pace", value: rpm },
       { label: thirdLabel, value: thirdVal },
     ];
   } else {
     stats = [
-      { label: "DURATION", value: `${summary.durationSec}s` },
-      {
-        label: "FOCUS CUES",
-        value: `${summary.topIssues.length}`,
-      },
-      {
-        label: "FORM",
-        value: summary.topIssues.length === 0 ? "SOLID" : "REVIEW",
-      },
+      { label: "Duration", value: `${summary.durationSec}s` },
+      { label: "Focus cues", value: `${summary.topIssues.length}` },
+      { label: "Form", value: summary.topIssues.length === 0 ? "Solid" : "Review" },
     ];
   }
 
   const colW = 280;
   clearShadow();
-  // Subtle vertical hairline dividers between columns
   ctx.fillStyle = inkSoft;
   ctx.fillRect(cx - colW / 2, rowTopY + 8, 2, 74);
   ctx.fillRect(cx + colW / 2, rowTopY + 8, 2, 74);
@@ -350,18 +322,18 @@ function buildStickerCanvas(
   stats.forEach((cell, idx) => {
     const x = cx + (idx - 1) * colW;
     ctx.fillStyle = ink;
-    ctx.font = `700 50px ${mono}`;
+    ctx.font = `700 54px ${rounded}`;
     ctx.fillText(cell.value, x, rowTopY + 52);
 
     ctx.fillStyle = inkMuted;
-    ctx.font = `600 19px ${mono}`;
-    ctx.fillText(cell.label, x, rowTopY + 86);
+    ctx.font = `500 22px ${sans}`;
+    ctx.fillText(cell.label, x, rowTopY + 88);
   });
 
-  // ── 7. Secondary Insight Line ───────────────────────────────────────────────
+  // Short insight line
   const extras: string[] = [];
   if (isPenalty && summary.avgTempoSec) {
-    extras.push(`${summary.avgTempoSec.toFixed(1)}s AVG REP`);
+    extras.push(`${summary.avgTempoSec.toFixed(1)}s avg rep`);
   }
   const trend = getShortTrendTag(summary);
   if (trend) extras.push(trend);
@@ -369,28 +341,24 @@ function buildStickerCanvas(
   if (extras.length > 0) {
     applyShadow(14, 2);
     ctx.fillStyle = inkMuted;
-    ctx.font = `600 21px ${mono}`;
-    ctx.fillText(extras.slice(0, 2).join("  ·  "), cx, rowTopY + 146);
+    ctx.font = `500 23px ${sans}`;
+    ctx.fillText(extras.slice(0, 2).join("  ·  "), cx, rowTopY + 148);
   }
 
-  // ── 8. Clean Footer Signature ───────────────────────────────────────────────
-  const footerDividerY = isPenalty && summary.reps.length > 0 ? 926 : 866;
+  // Footer
+  const footerY = isPenalty && summary.reps.length > 0 ? 934 : 876;
   clearShadow();
   ctx.fillStyle = inkSoft;
-  ctx.fillRect(cx - 180, footerDividerY, 360, 2);
+  ctx.fillRect(cx - 160, footerY, 320, 2);
 
   applyShadow(14, 2);
   ctx.fillStyle = accent;
-  ctx.font = `700 23px ${mono}`;
-  ctx.fillText("1% BETTER EVERYDAY", cx, footerDividerY + 48);
+  ctx.font = `700 24px ${sans}`;
+  ctx.fillText(BRAND.tagline, cx, footerY + 46);
 
   ctx.fillStyle = inkMuted;
-  ctx.font = `500 22px ${mono}`;
-  ctx.fillText(
-    username ? `@${username}` : "faultline.fit",
-    cx,
-    footerDividerY + 88,
-  );
+  ctx.font = `500 23px ${sans}`;
+  ctx.fillText(username ? `@${username}` : BRAND.host, cx, footerY + 84);
 
   return canvas;
 }
@@ -462,7 +430,7 @@ export function ShareSetCard({ summary, username }: ShareSetCardProps) {
     };
   }, [previewUrl]);
 
-  const fileName = `fault-line-${summary.station}-${summary.cleanReps}of${summary.totalReps}-${theme}.png`;
+  const fileName = `${BRAND.name.toLowerCase()}-${summary.station}-${summary.cleanReps}of${summary.totalReps}-${theme}.png`;
 
   const handleShare = async () => {
     const blob = stickerBlob ?? (await buildShareStickerBlob(summary, theme, username));
@@ -476,8 +444,8 @@ export function ShareSetCard({ summary, username }: ShareSetCardProps) {
         navigator.canShare({ files: [file] })
       ) {
         await navigator.share({
-          title: "Fault Line Story Sticker",
-          text: "1% better everyday.",
+          title: `${BRAND.name} Story Sticker`,
+          text: BRAND.tagline,
           files: [file],
         });
       } else {
@@ -491,7 +459,7 @@ export function ShareSetCard({ summary, username }: ShareSetCardProps) {
       setStatusMsg("Saved");
       setTimeout(() => setStatusMsg(null), 2000);
     } catch {
-      // User canceled share sheet — ignore silently
+      // User canceled share sheet
     }
   };
 
@@ -508,7 +476,7 @@ export function ShareSetCard({ summary, username }: ShareSetCardProps) {
         return;
       }
     } catch {
-      // Fall back to share/download when clipboard PNG isn't supported
+      // Fallback to share/download
     }
     await handleShare();
   };
@@ -518,10 +486,10 @@ export function ShareSetCard({ summary, username }: ShareSetCardProps) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[#d6d3cb] bg-white px-3 text-xs font-medium text-[#141413] transition hover:border-[#141413]"
+        className="ios-press inline-flex h-9 items-center gap-1.5 rounded-full bg-[#f2f2f7] px-4 text-[13px] font-semibold text-black hover:bg-[#e5e5ea]"
       >
-        <Share2 className="h-3.5 w-3.5" />
-        Share sticker
+        <Share className="h-3.5 w-3.5" />
+        Share
       </button>
 
       {open &&
@@ -530,42 +498,43 @@ export function ShareSetCard({ summary, username }: ShareSetCardProps) {
           <div
             role="dialog"
             aria-modal="true"
-            aria-label="Story Sticker Preview"
-            className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+            aria-label="Story Sticker"
+            className="animate-backdrop-in fixed inset-0 z-[90] flex items-end justify-center bg-black/50 p-0 backdrop-blur-md sm:items-center sm:p-4"
             onClick={() => setOpen(false)}
           >
             <div
-              className="w-full max-w-[340px] rounded-xl border border-[#e6e4de] bg-white p-3.5 shadow-2xl"
+              className="animate-sheet-in w-full max-w-[360px] rounded-t-[28px] bg-white px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-3 shadow-2xl sm:rounded-[28px] sm:pb-5 sm:pt-4"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="flex items-center justify-between border-b border-[#f0efe9] pb-2.5">
+              <div className="mx-auto mb-3 h-1 w-9 rounded-full bg-[#d1d1d6] sm:hidden" />
+
+              <div className="flex items-center justify-between pb-3">
                 <div>
-                  <h3 className="text-sm font-semibold text-[#141413]">
+                  <h3 className="text-[17px] font-bold tracking-[-0.015em] text-black">
                     Story Sticker
                   </h3>
-                  <p className="text-[11px] text-[#686762]">
-                    Transparent PNG · drop over your Story photo
+                  <p className="text-[12px] text-[#6e6e73]">
+                    Transparent PNG for your photo or video
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setOpen(false)}
                   aria-label="Close sticker preview"
-                  className="flex h-7 w-7 items-center justify-center rounded-md text-[#686762] transition hover:bg-[#f1f0ec] hover:text-[#141413]"
+                  className="ios-press flex h-8 w-8 items-center justify-center rounded-full bg-[#f2f2f7] text-[#6e6e73] hover:text-black"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
 
-              {/* Live Transparency Preview Backdrop */}
               <div
-                className="relative mx-auto mt-3 aspect-square max-h-[48vh] w-full overflow-hidden rounded-lg border border-[#e6e4de]"
+                className="relative mx-auto aspect-square max-h-[46vh] w-full overflow-hidden rounded-[20px]"
                 style={{
-                  backgroundColor: theme === "light" ? "#262624" : "#eceae3",
+                  backgroundColor: theme === "light" ? "#1c1c1e" : "#ececf1",
                   backgroundImage:
                     theme === "light"
-                      ? "linear-gradient(45deg, #1b1b19 25%, transparent 25%), linear-gradient(-45deg, #1b1b19 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #1b1b19 75%), linear-gradient(-45deg, transparent 75%, #1b1b19 75%)"
-                      : "linear-gradient(45deg, #dfddd6 25%, transparent 25%), linear-gradient(-45deg, #dfddd6 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #dfddd6 75%), linear-gradient(-45deg, transparent 75%, #dfddd6 75%)",
+                      ? "linear-gradient(45deg, #141416 25%, transparent 25%), linear-gradient(-45deg, #141416 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #141416 75%), linear-gradient(-45deg, transparent 75%, #141416 75%)"
+                      : "linear-gradient(45deg, #e1e1e8 25%, transparent 25%), linear-gradient(-45deg, #e1e1e8 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #e1e1e8 75%), linear-gradient(-45deg, transparent 75%, #e1e1e8 75%)",
                   backgroundSize: "24px 24px",
                   backgroundPosition: "0 0, 0 12px, 12px -12px, -12px 0",
                 }}
@@ -574,64 +543,60 @@ export function ShareSetCard({ summary, username }: ShareSetCardProps) {
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={previewUrl}
-                    alt="Transparent Fault Line story sticker preview"
+                    alt={`Transparent ${BRAND.name} story sticker`}
                     className="h-full w-full object-contain"
                   />
                 ) : (
-                  <div className="flex h-full items-center justify-center font-mono text-xs text-[#8d8c86]">
-                    Rendering sticker...
+                  <div className="flex h-full items-center justify-center text-[13px] font-medium text-[#8e8e93]">
+                    Rendering...
                   </div>
                 )}
               </div>
 
-              {/* Ink Toggle */}
-              <div className="mt-3 flex items-center justify-between gap-2">
-                <span className="font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-[#686762]">
-                  Ink color
-                </span>
-                <div className="flex items-center gap-1 rounded-md border border-[#e6e4de] bg-[#fafaf8] p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setTheme("light")}
-                    className={`rounded px-3 py-1 text-[11px] font-medium transition ${
-                      theme === "light"
-                        ? "bg-[#141413] text-white"
-                        : "text-[#686762] hover:text-[#141413]"
-                    }`}
-                  >
-                    White
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setTheme("dark")}
-                    className={`rounded px-3 py-1 text-[11px] font-medium transition ${
-                      theme === "dark"
-                        ? "bg-[#141413] text-white"
-                        : "text-[#686762] hover:text-[#141413]"
-                    }`}
-                  >
-                    Dark
-                  </button>
-                </div>
+              {/* Sliding iOS ink segmented toggle */}
+              <div className="relative mt-3.5 grid grid-cols-2 rounded-full bg-[#f2f2f7] p-1">
+                <div
+                  aria-hidden="true"
+                  className={`absolute bottom-1 top-1 w-[calc(50%-4px)] rounded-full bg-white shadow-[0_1px_4px_rgba(0,0,0,0.08)] transition-transform duration-250 ease-[cubic-bezier(0.32,0.72,0,1)] ${
+                    theme === "dark" ? "translate-x-[calc(100%+4px)]" : "translate-x-1"
+                  }`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setTheme("light")}
+                  className={`relative z-10 rounded-full py-1.5 text-[13px] font-semibold transition-colors ${
+                    theme === "light" ? "text-black" : "text-[#6e6e73]"
+                  }`}
+                >
+                  White ink
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTheme("dark")}
+                  className={`relative z-10 rounded-full py-1.5 text-[13px] font-semibold transition-colors ${
+                    theme === "dark" ? "text-black" : "text-[#6e6e73]"
+                  }`}
+                >
+                  Dark ink
+                </button>
               </div>
 
-              {/* Share & Copy Actions */}
-              <div className="mt-3 grid grid-cols-2 gap-2">
+              <div className="mt-3 grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
                   onClick={handleCopy}
                   disabled={busy}
-                  className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-[#d6d3cb] bg-white px-3 text-xs font-medium text-[#141413] transition hover:border-[#141413] disabled:opacity-60"
+                  className="ios-press inline-flex h-11 items-center justify-center gap-1.5 rounded-full bg-[#f2f2f7] text-[14px] font-semibold text-black disabled:opacity-50"
                 >
                   {statusMsg === "Copied" ? (
                     <>
-                      <Check className="h-3.5 w-3.5" />
+                      <Check className="h-4 w-4 text-[#34c759]" />
                       Copied
                     </>
                   ) : (
                     <>
-                      <Copy className="h-3.5 w-3.5" />
-                      Copy PNG
+                      <Copy className="h-4 w-4" />
+                      Copy
                     </>
                   )}
                 </button>
@@ -639,17 +604,17 @@ export function ShareSetCard({ summary, username }: ShareSetCardProps) {
                   type="button"
                   onClick={handleShare}
                   disabled={busy}
-                  className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md bg-[#141413] px-3 text-xs font-medium text-white transition hover:bg-[#2a2a28] disabled:opacity-60"
+                  className="ios-press inline-flex h-11 items-center justify-center gap-1.5 rounded-full bg-black text-[14px] font-semibold text-white disabled:opacity-50"
                 >
                   {statusMsg === "Saved" ? (
                     <>
-                      <Check className="h-3.5 w-3.5" />
+                      <Check className="h-4 w-4 text-[#34c759]" />
                       Saved
                     </>
                   ) : (
                     <>
-                      <Share2 className="h-3.5 w-3.5" />
-                      Share / Save
+                      <Share className="h-4 w-4" />
+                      Share
                     </>
                   )}
                 </button>

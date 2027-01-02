@@ -1,18 +1,25 @@
 @import "tailwindcss";
 
 @theme inline {
-  --font-sans: var(--font-plus-jakarta), system-ui, -apple-system, sans-serif;
-  --font-mono: var(--font-jetbrains-mono), ui-monospace, monospace;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, sans-serif;
+  --font-rounded: ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
 }
 
 :root {
-  --bg: #f7f7f4;
+  /* iOS System Palette + Black / White / YouTube Red */
+  --bg: #f2f2f7;
   --surface: #ffffff;
-  --surface-muted: #f1f0ec;
-  --ink: #141413;
-  --ink-secondary: #686762;
-  --border: #e6e4de;
-  --cherry: #d20a2e;
+  --surface-dark: #111113;
+  --surface-muted: #f2f2f7;
+  --ink: #000000;
+  --ink-secondary: #6e6e73;
+  --ink-tertiary: #8e8e93;
+  --separator: rgba(60, 60, 67, 0.12);
+  --brand-red: #ff0033;
+  --brand-red-dark: #d9002b;
+  --ios-green: #34c759;
+  --ios-amber: #ff9f0a;
 }
 
 @layer base {
@@ -20,19 +27,72 @@
   body {
     background-color: var(--bg);
     color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button,
+  a {
+    -webkit-tap-highlight-color: transparent;
   }
 }
 
-@keyframes slide-up {
+.font-rounded {
+  font-family: ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+}
+
+/* Native iOS card elevation (borderless soft lift) */
+.ios-card {
+  background-color: #ffffff;
+  border-radius: 22px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 6px 20px rgba(0, 0, 0, 0.03);
+}
+
+.ios-dark-card {
+  background: linear-gradient(155deg, #1c1c1e 0%, #09090a 100%);
+  border-radius: 24px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.16);
+}
+
+.ios-press {
+  transition: transform 0.16s cubic-bezier(0.25, 0.46, 0.45, 0.94), opacity 0.16s ease;
+}
+
+.ios-press:active {
+  transform: scale(0.97);
+}
+
+/* Subtle spring animations */
+@keyframes ios-fade-up {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(10px) scale(0.99);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ios-sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(28px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ios-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
   }
 }
 
@@ -48,7 +108,7 @@
 @keyframes splash-pop {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.97);
+    transform: translateY(12px) scale(0.94);
   }
   to {
     opacity: 1;
@@ -56,8 +116,25 @@
   }
 }
 
+@keyframes ring-draw {
+  from {
+    stroke-dashoffset: var(--ring-circumference);
+  }
+  to {
+    stroke-dashoffset: var(--ring-offset);
+  }
+}
+
 .animate-slide-up {
-  animation: slide-up 0.25s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: ios-fade-up 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-sheet-in {
+  animation: ios-sheet-in 0.32s cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.animate-backdrop-in {
+  animation: ios-backdrop-in 0.22s ease-out both;
 }
 
 .splash-bar {
@@ -66,7 +143,11 @@
 }
 
 .splash-pop {
-  animation: splash-pop 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: splash-pop 0.5s cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.ring-animate {
+  animation: ring-draw 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .no-scrollbar::-webkit-scrollbar {
@@ -79,8 +160,8 @@
 }
 
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
 }
 
 ::-webkit-scrollbar-track {
@@ -88,10 +169,6 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #d6d3cb;
+  background: rgba(60, 60, 67, 0.22);
   border-radius: 999px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: #b8b4aa;
 }

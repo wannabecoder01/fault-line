@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArrowDownRight, ArrowUpRight, Minus, RefreshCw, Trophy, Video } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, Minus, RefreshCw } from "lucide-react";
 import { getDeviceId } from "@/lib/analytics";
 import { HYROX_STATION_MAP, type HyroxStationId } from "@/lib/hyrox-rules";
 import { FAULT_LABELS } from "@/lib/pose-analyzers";
+import { ActivityRing } from "./ActivityRing";
 import type { ClientUser } from "./AuthModal";
 import { LeaderboardView } from "./LeaderboardView";
 
@@ -64,30 +65,29 @@ interface ProgressViewProps {
   onOpenAuth: () => void;
 }
 
-function TrendBadge({ delta }: { delta: number | null }) {
+function TrendPill({ delta }: { delta: number | null }) {
   if (delta === null) {
-    return (
-      <span className="font-mono text-[10px] text-[#8d8c86]">Need more sets</span>
-    );
+    return <span className="text-[12px] font-medium text-[#8e8e93]">Tracking</span>;
   }
   if (delta > 0) {
     return (
-      <span className="inline-flex items-center gap-0.5 rounded-sm bg-[#f1f0ec] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#141413]">
-        <ArrowUpRight className="h-3 w-3" />+{delta}% improving
+      <span className="inline-flex items-center gap-0.5 rounded-full bg-[#34c759]/12 px-2 py-0.5 text-[12px] font-semibold text-[#1e8e3e]">
+        <ArrowUpRight className="h-3.5 w-3.5" />+{delta}%
       </span>
     );
   }
   if (delta < 0) {
     return (
-      <span className="inline-flex items-center gap-0.5 rounded-sm bg-[#D20A2E] px-1.5 py-0.5 font-mono text-[10px] font-medium text-white">
-        <ArrowDownRight className="h-3 w-3" />
-        {delta}% dip
+      <span className="inline-flex items-center gap-0.5 rounded-full bg-[#ff0033]/12 px-2 py-0.5 text-[12px] font-semibold text-[#d9002b]">
+        <ArrowDownRight className="h-3.5 w-3.5" />
+        {delta}%
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-0.5 rounded-sm bg-[#f1f0ec] px-1.5 py-0.5 font-mono text-[10px] text-[#52514c]">
-      <Minus className="h-3 w-3" /> Steady
+    <span className="inline-flex items-center gap-0.5 rounded-full bg-[#f2f2f7] px-2 py-0.5 text-[12px] font-semibold text-[#6e6e73]">
+      <Minus className="h-3.5 w-3.5" />
+      Steady
     </span>
   );
 }
@@ -113,65 +113,62 @@ export function ProgressView({ user, onOpenAuth }: ProgressViewProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
 
+  const cleanPct = data?.overview.cleanRatePct ?? 0;
+  const hasCleanPct =
+    data?.overview.cleanRatePct !== null &&
+    data?.overview.cleanRatePct !== undefined;
+
   return (
-    <div className="animate-slide-up mt-5 space-y-5">
-      {/* Unified Progress / Leaderboard Toggle */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="animate-slide-up space-y-5">
+      {/* Sliding iOS Segmented Control */}
+      <div className="flex items-center justify-between gap-3">
         <div
           role="tablist"
           aria-label="Progress sections"
-          className="inline-flex items-center gap-0.5 rounded-lg border border-[#e6e4de] bg-white p-0.5"
+          className="relative grid w-full max-w-[280px] grid-cols-2 rounded-full bg-[#e5e5ea]/80 p-1"
         >
+          <div
+            aria-hidden="true"
+            className={`absolute bottom-1 top-1 w-[calc(50%-4px)] rounded-full bg-white shadow-[0_1px_4px_rgba(0,0,0,0.08)] transition-transform duration-250 ease-[cubic-bezier(0.32,0.72,0,1)] ${
+              subTab === "leaderboard"
+                ? "translate-x-[calc(100%+4px)]"
+                : "translate-x-1"
+            }`}
+          />
           <button
             type="button"
             role="tab"
             aria-selected={subTab === "progress"}
             onClick={() => setSubTab("progress")}
-            className={`rounded-md px-3.5 py-1.5 text-xs font-medium transition ${
-              subTab === "progress"
-                ? "bg-[#141413] text-white"
-                : "text-[#686762] hover:text-[#141413]"
+            className={`relative z-10 rounded-full py-1.5 text-[13px] font-semibold transition-colors ${
+              subTab === "progress" ? "text-black" : "text-[#6e6e73]"
             }`}
           >
-            My Progress
+            Summary
           </button>
           <button
             type="button"
             role="tab"
             aria-selected={subTab === "leaderboard"}
             onClick={() => setSubTab("leaderboard")}
-            className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-medium transition ${
-              subTab === "leaderboard"
-                ? "bg-[#141413] text-white"
-                : "text-[#686762] hover:text-[#141413]"
+            className={`relative z-10 rounded-full py-1.5 text-[13px] font-semibold transition-colors ${
+              subTab === "leaderboard" ? "text-black" : "text-[#6e6e73]"
             }`}
           >
-            <Trophy className="h-3.5 w-3.5" />
             Leaderboard
           </button>
         </div>
 
         {subTab === "progress" && (
-          <div className="flex items-center gap-2">
-            {!user && (
-              <button
-                type="button"
-                onClick={onOpenAuth}
-                className="rounded-md bg-[#141413] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#2a2a28]"
-              >
-                Sign in / Join
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={load}
-              disabled={loading}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[#d6d3cb] bg-white px-3 text-xs font-medium hover:border-[#141413] disabled:opacity-60"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-              Refresh
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={load}
+            disabled={loading}
+            aria-label="Refresh progress"
+            className="ios-press inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-[#6e6e73] shadow-[0_1px_4px_rgba(0,0,0,0.06)] hover:text-black disabled:opacity-50"
+          >
+            <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+          </button>
         )}
       </div>
 
@@ -179,186 +176,202 @@ export function ProgressView({ user, onOpenAuth }: ProgressViewProps) {
         <LeaderboardView user={user} onOpenAuth={onOpenAuth} />
       ) : (
         <>
-          <div>
-            <h2 className="text-lg font-semibold tracking-tight text-[#141413]">
-              Your Progress
-            </h2>
-            <p className="text-xs text-[#686762]">
-              {user
-                ? `Synced across devices for @${user.displayName}${
-                    data?.devicesUsed.length
-                      ? ` (${data.devicesUsed.join(", ")})`
-                      : ""
-                  }`
-                : "Showing practice from this device only. Sign in to sync across devices and join the leaderboard."}
-            </p>
-          </div>
+          {/* Apple Fitness-style Dark Hero Summary Card */}
+          <section className="ios-dark-card p-5 text-white sm:p-6">
+            <div className="flex items-center justify-between gap-5">
+              <div className="min-w-0 flex-1 space-y-4">
+                <div>
+                  <p className="text-[13px] font-medium text-white/60">
+                    {user ? `@${user.displayName}` : "This device"}
+                  </p>
+                  <h2 className="mt-0.5 text-[24px] font-bold tracking-[-0.02em] text-white">
+                    {hasCleanPct ? `${cleanPct}% clean form` : "Start tracking"}
+                  </h2>
+                </div>
 
-      {/* Overview KPIs */}
-      <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div className="rounded-xl border border-[#e6e4de] bg-white p-4">
-          <p className="font-mono text-[10px] uppercase tracking-[0.08em] text-[#686762]">
-            Sets Tracked
-          </p>
-          <p className="mt-1 font-mono text-2xl font-semibold tabular-nums">
-            {data?.overview.totalSessions ?? 0}
-          </p>
-          <p className="mt-1 font-mono text-[10px] text-[#8d8c86]">
-            {data?.overview.stationsCovered ?? 0} / 8 stations tried
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-[#e6e4de] bg-white p-4">
-          <p className="font-mono text-[10px] uppercase tracking-[0.08em] text-[#686762]">
-            Clean Rep Rate
-          </p>
-          <p className="mt-1 font-mono text-2xl font-semibold tabular-nums">
-            {data?.overview.cleanRatePct !== null && data?.overview.cleanRatePct !== undefined
-              ? `${data.overview.cleanRatePct}%`
-              : "—"}
-          </p>
-          <div className="mt-1">
-            <TrendBadge delta={data?.overview.trendDeltaPct ?? null} />
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-[#e6e4de] bg-white p-4">
-          <p className="font-mono text-[10px] uppercase tracking-[0.08em] text-[#686762]">
-            Penalty Risk Total
-          </p>
-          <p
-            className={`mt-1 font-mono text-2xl font-semibold tabular-nums ${
-              (data?.overview.totalPenaltySec ?? 0) > 0 ? "text-[#D20A2E]" : "text-[#141413]"
-            }`}
-          >
-            {data?.overview.totalPenaltySec ?? 0}s
-          </p>
-          <p className="mt-1 font-mono text-[10px] text-[#8d8c86]">
-            {data?.overview.cleanReps ?? 0} / {data?.overview.totalReps ?? 0} clean reps
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-[#e6e4de] bg-white p-4">
-          <p className="font-mono text-[10px] uppercase tracking-[0.08em] text-[#686762]">
-            Current Streak
-          </p>
-          <p className="mt-1 font-mono text-2xl font-semibold tabular-nums">
-            {data?.overview.streakDays ?? 0}d
-          </p>
-          <p className="mt-1 font-mono text-[10px] text-[#8d8c86]">
-            Consecutive training days
-          </p>
-        </div>
-      </section>
-
-      {/* Station-by-Station Breakdown */}
-      <section className="space-y-3">
-        <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-[#686762]">
-          Progress by Station
-        </h3>
-        {!loading && (data?.stations.length ?? 0) === 0 ? (
-          <div className="rounded-xl border border-dashed border-[#d6d3cb] bg-white p-8 text-center text-xs text-[#686762]">
-            Complete a set on the Check tab to start tracking your improvement over time.
-          </div>
-        ) : (
-          <div className="grid gap-3 md:grid-cols-2">
-            {(data?.stations ?? []).map((st) => (
-              <article
-                key={st.stationId}
-                className="rounded-xl border border-[#e6e4de] bg-white p-4"
-              >
-                <div className="flex items-start justify-between gap-2">
+                <div className="grid grid-cols-3 gap-3">
                   <div>
-                    <p className="text-sm font-semibold text-[#141413]">
-                      {st.stationName}
+                    <p className="font-rounded text-[22px] font-bold leading-none text-white tabular-nums">
+                      {data?.overview.totalSessions ?? 0}
                     </p>
-                    <p className="font-mono text-[10px] text-[#8d8c86]">
-                      {st.sessionsCount} set(s) · Best {st.bestQualityPct}%
-                      {st.fastestPaceRpm ? ` · Best pace ${st.fastestPaceRpm} rpm` : ""}
-                    </p>
+                    <p className="mt-1 text-[11px] text-white/55">Sets</p>
                   </div>
-                  <TrendBadge delta={st.trendDeltaPct} />
+                  <div>
+                    <p className="font-rounded text-[22px] font-bold leading-none text-white tabular-nums">
+                      {data?.overview.streakDays ?? 0}d
+                    </p>
+                    <p className="mt-1 text-[11px] text-white/55">Streak</p>
+                  </div>
+                  <div>
+                    <p
+                      className={`font-rounded text-[22px] font-bold leading-none tabular-nums ${
+                        (data?.overview.totalPenaltySec ?? 0) > 0
+                          ? "text-[#ff3b5c]"
+                          : "text-[#30d158]"
+                      }`}
+                    >
+                      {data?.overview.totalPenaltySec ?? 0}s
+                    </p>
+                    <p className="mt-1 text-[11px] text-white/55">Penalty</p>
+                  </div>
                 </div>
+              </div>
 
-                {/* Mini Monochrome Trend Bars */}
-                <div className="mt-3 flex h-10 items-end gap-1">
-                  {st.sparkline.map((pt, idx) => (
-                    <div
-                      key={`${pt.date}-${idx}`}
-                      className="flex-1 rounded-xs bg-[#141413]/85 transition-all"
-                      style={{
-                        height: `${Math.max(15, pt.score)}%`,
-                        opacity: 0.35 + (idx / Math.max(1, st.sparkline.length - 1)) * 0.65,
-                      }}
-                      title={`${new Date(pt.date).toLocaleDateString()}: ${pt.score}%`}
-                    />
-                  ))}
-                </div>
+              <ActivityRing
+                percent={hasCleanPct ? cleanPct : 0}
+                size={104}
+                strokeWidth={11}
+                color={
+                  !hasCleanPct
+                    ? "rgba(255,255,255,0.22)"
+                    : cleanPct >= 80
+                      ? "#30d158"
+                      : "#ff0033"
+                }
+                dark
+                label={hasCleanPct ? `${cleanPct}%` : "0%"}
+                sublabel={`${data?.overview.stationsCovered ?? 0}/8`}
+              />
+            </div>
 
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#f0efe9] pt-2.5 text-[11px] text-[#52514c]">
-                  <span>
-                    {st.analysisMode === "penalty_check"
-                      ? `Avg ${st.avgQualityPct}% clean · ${st.avgPenaltySec}s avg penalty`
-                      : `${st.cleanSets}/${st.sessionsCount} clean sets`}
-                  </span>
-                  {st.topFaultCode && (
-                    <span className="truncate font-mono text-[10px] text-[#D20A2E]">
-                      Focus: {FAULT_LABELS[st.topFaultCode] ?? st.topFaultCode}
-                    </span>
-                  )}
-                </div>
-              </article>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* Recent Synced Sessions */}
-      {(data?.recentSessions.length ?? 0) > 0 && (
-        <section className="rounded-xl border border-[#e6e4de] bg-white p-5">
-          <h3 className="border-b border-[#f0efe9] pb-3 text-xs font-semibold uppercase tracking-[0.08em] text-[#141413]">
-            Recent History
-          </h3>
-          <ul className="mt-2 divide-y divide-[#f0efe9]">
-            {(data?.recentSessions ?? []).slice(0, 15).map((s) => {
-              const st = HYROX_STATION_MAP[s.station_id as HyroxStationId];
-              const isPen = st?.analysisMode === "penalty_check";
-              return (
-                <li
-                  key={s.id}
-                  className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
+            {!user && (
+              <div className="mt-5 flex items-center justify-between gap-3 border-t border-white/10 pt-4">
+                <p className="text-[12px] text-white/65">
+                  Sign in to sync sets and join the leaderboard.
+                </p>
+                <button
+                  type="button"
+                  onClick={onOpenAuth}
+                  className="ios-press shrink-0 rounded-full bg-white px-4 py-1.5 text-[12px] font-semibold text-black"
                 >
-                  <div>
-                    <p className="font-medium text-[#141413]">{s.station_name}</p>
-                    <p className="font-mono text-[10px] text-[#8d8c86]">
-                      <Video className="mr-1 inline h-2.5 w-2.5" />
-                      {s.source} · {s.duration_sec}s · {s.device_type ?? "device"} ·{" "}
-                      {new Date(s.created_at).toLocaleString()}
-                    </p>
-                  </div>
-                  <span
-                    className={`rounded-sm px-2 py-0.5 font-mono text-[10px] font-medium ${
-                      isPen && (s.total_reps === 0 || s.estimated_penalty_sec > 0)
-                        ? "bg-[#D20A2E]/10 text-[#a80824]"
-                        : "bg-[#f1f0ec] text-[#141413]"
-                    }`}
-                  >
-                    {isPen
-                      ? s.total_reps === 0
-                        ? "0 reps"
-                        : `${s.clean_reps}/${s.total_reps} clean${
-                            s.estimated_penalty_sec > 0
-                              ? ` · +${s.estimated_penalty_sec}s`
-                              : ""
-                          }`
-                      : "Checked"}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
+                  Sign in
+                </button>
+              </div>
+            )}
+          </section>
+
+          {/* Stations Breakdown */}
+          <section className="space-y-2.5">
+            <h3 className="px-1 text-[20px] font-bold tracking-[-0.02em] text-black">
+              Stations
+            </h3>
+            {!loading && (data?.stations.length ?? 0) === 0 ? (
+              <div className="ios-card px-6 py-10 text-center">
+                <p className="text-[15px] font-semibold text-black">No sets yet</p>
+                <p className="mt-1 text-[13px] text-[#6e6e73]">
+                  Check a clip or live set to build your trends.
+                </p>
+              </div>
+            ) : (
+              <div className="grid gap-3 md:grid-cols-2">
+                {(data?.stations ?? []).map((st) => (
+                  <article key={st.stationId} className="ios-card p-4 sm:p-5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-[16px] font-semibold tracking-[-0.01em] text-black">
+                          {st.stationName}
+                        </p>
+                        <p className="mt-0.5 text-[12px] text-[#8e8e93]">
+                          {st.sessionsCount} {st.sessionsCount === 1 ? "set" : "sets"} · Best{" "}
+                          {st.bestQualityPct}%
+                          {st.fastestPaceRpm ? ` · ${st.fastestPaceRpm} rpm` : ""}
+                        </p>
+                      </div>
+                      <TrendPill delta={st.trendDeltaPct} />
+                    </div>
+
+                    {/* Crisp rounded Apple Fitness bar chart */}
+                    <div className="mt-4 flex h-12 items-end gap-1.5">
+                      {st.sparkline.map((pt, idx) => (
+                        <div
+                          key={`${pt.date}-${idx}`}
+                          className="flex-1 rounded-full transition-all"
+                          style={{
+                            height: `${Math.max(18, pt.score)}%`,
+                            backgroundColor:
+                              pt.score >= 80
+                                ? "#34c759"
+                                : pt.score >= 50
+                                  ? "#ff9f0a"
+                                  : "#ff0033",
+                            opacity:
+                              0.45 +
+                              (idx / Math.max(1, st.sparkline.length - 1)) * 0.55,
+                          }}
+                          title={`${new Date(pt.date).toLocaleDateString()}: ${pt.score}%`}
+                        />
+                      ))}
+                    </div>
+
+                    <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-[#e5e5ea] pt-2.5 text-[12px] text-[#6e6e73]">
+                      <span>
+                        {st.analysisMode === "penalty_check"
+                          ? `${st.avgQualityPct}% clean · ${st.avgPenaltySec}s avg penalty`
+                          : `${st.cleanSets}/${st.sessionsCount} clean sets`}
+                      </span>
+                      {st.topFaultCode && (
+                        <span className="truncate font-medium text-[#ff0033]">
+                          {FAULT_LABELS[st.topFaultCode] ?? st.topFaultCode}
+                        </span>
+                      )}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* Recent Synced History */}
+          {(data?.recentSessions.length ?? 0) > 0 && (
+            <section className="space-y-2.5">
+              <h3 className="px-1 text-[20px] font-bold tracking-[-0.02em] text-black">
+                History
+              </h3>
+              <div className="ios-card overflow-hidden">
+                <ul className="divide-y divide-[#e5e5ea]">
+                  {(data?.recentSessions ?? []).slice(0, 15).map((s) => {
+                    const st = HYROX_STATION_MAP[s.station_id as HyroxStationId];
+                    const isPen = st?.analysisMode === "penalty_check";
+                    const hasIssue =
+                      isPen && (s.total_reps === 0 || s.estimated_penalty_sec > 0);
+                    return (
+                      <li
+                        key={s.id}
+                        className="flex items-center justify-between gap-3 px-4 py-3.5 sm:px-5"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-[15px] font-semibold text-black">
+                            {s.station_name}
+                          </p>
+                          <p className="mt-0.5 truncate text-[12px] text-[#8e8e93]">
+                            {s.duration_sec}s · {s.device_type ?? "device"} ·{" "}
+                            {new Date(s.created_at).toLocaleDateString()}
+                          </p>
+                        </div>
+                        <span
+                          className={`shrink-0 rounded-full px-3 py-1 text-[12px] font-semibold tabular-nums ${
+                            hasIssue
+                              ? "bg-[#ff0033]/12 text-[#d9002b]"
+                              : "bg-[#34c759]/12 text-[#1e8e3e]"
+                          }`}
+                        >
+                          {isPen
+                            ? s.total_reps === 0
+                              ? "0 reps"
+                              : `${s.clean_reps}/${s.total_reps}${
+                                  s.estimated_penalty_sec > 0
+                                    ? ` · +${s.estimated_penalty_sec}s`
+                                    : ""
+                                }`
+                            : "Checked"}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            </section>
+          )}
         </>
       )}
     </div>

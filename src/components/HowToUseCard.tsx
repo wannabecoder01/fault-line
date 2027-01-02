@@ -4,103 +4,104 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   AlertTriangle,
-  ArrowLeft,
-  ArrowRight,
   Camera,
+  Check,
   CheckCircle2,
-  Sparkles,
+  Download,
+  PlusSquare,
+  Share,
+  Smartphone,
+  UserCheck,
+  UserPlus,
   X,
 } from "lucide-react";
-import { FaultLineLogo } from "./FaultLineLogo";
+import { BRAND } from "@/lib/brand";
+import type { ClientUser } from "./AuthModal";
+import { FaultFitLogo } from "./FaultLineLogo";
 
 const GUIDE_SEEN_KEY = "faultline_guide_seen_v1";
 
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
+}
+
 interface HowToUseCardProps {
   modelStatus: "unloaded" | "loading" | "ready" | "error";
+  user: ClientUser | null;
   open: boolean;
   onClose: () => void;
   onAutoOpen: () => void;
+  onOpenAuth: (tab: "login" | "signup") => void;
 }
 
-const SLIDES = [
-  {
-    id: "placement",
-    step: "Step 1 of 3",
-    eyebrow: "Camera setup",
-    title: "Set your phone right",
-    tone: "neutral" as const,
-    icon: Camera,
-    points: [
-      { bold: "2–3 m back", text: "at hip height on a steady surface" },
-      { bold: "Side or 45° angle", text: "for clear depth and joint reads" },
-      { bold: "Head to feet", text: "keep your full body inside the frame" },
-    ],
-  },
-  {
-    id: "avoid",
-    step: "Step 2 of 3",
-    eyebrow: "Accuracy check",
-    title: "What to avoid",
-    tone: "warn" as const,
-    icon: AlertTriangle,
-    points: [
-      { bold: "Backlighting", text: "avoid bright windows right behind you" },
-      { bold: "Cropped limbs", text: "don’t cut off ankles, hips, or arms" },
-      { bold: "Crowd & shake", text: "keep the lens still with a clear lane" },
-      { bold: "Baggy dark gear", text: "let hips and knees show cleanly" },
-    ],
-  },
-  {
-    id: "results",
-    step: "Step 3 of 3",
-    eyebrow: "Best results",
-    title: "Train, check, share",
-    tone: "neutral" as const,
-    icon: Sparkles,
-    points: [
-      { bold: "5–15 sec clips", text: "record one crisp set in bright light" },
-      { bold: "Check every rep", text: "upload a video or use live camera" },
-      { bold: "Post your sticker", text: "drop a transparent PNG on your Story" },
-    ],
-  },
-] as const;
+const TOTAL_SLIDES = 4;
 
 export function HowToUseCard({
   modelStatus,
+  user,
   open,
   onClose,
   onAutoOpen,
+  onOpenAuth,
 }: HowToUseCardProps) {
   const [checkedStorage, setCheckedStorage] = useState(false);
   const [slideIdx, setSlideIdx] = useState(0);
   const [dragOffsetPx, setDragOffsetPx] = useState(0);
   const [phase, setPhase] = useState<"carousel" | "loading">("carousel");
-  const [progress, setProgress] = useState(12);
+  const [progress, setProgress] = useState(14);
   const [showFallbackSkip, setShowFallbackSkip] = useState(false);
+
+  // Install prompt detection (1-tap native prompt on Android/Chrome, iOS Safari sheet on iPhone)
+  const [deferredPrompt, setDeferredPrompt] =
+    useState<BeforeInstallPromptEvent | null>(null);
+  const [isStandalone, setIsStandalone] = useState(false);
+  const [isIos, setIsIos] = useState(false);
+  const [installedNow, setInstalledNow] = useState(false);
 
   const touchStartXRef = useRef<number | null>(null);
   const touchStartYRef = useRef<number | null>(null);
   const isHorizontalSwipeRef = useRef<boolean | null>(null);
 
-  // Auto-open once for first-time visitors right as the initial splash fades out
-  // so tracker assets download quietly while the user swipes through the guide.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const standalone =
+      window.matchMedia?.("(display-mode: standalone)").matches ||
+      (navigator as Navigator & { standalone?: boolean }).standalone === true;
+    setIsStandalone(Boolean(standalone));
+    setIsIos(/iPad|iPhone|iPod/i.test(navigator.userAgent));
+
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setDeferredPrompt(e as BeforeInstallPromptEvent);
+    };
+    const onInstalled = () => {
+      setInstalledNow(true);
+      setIsStandalone(true);
+      setDeferredPrompt(null);
+    };
+    window.addEventListener("beforeinstallprompt", onBeforeInstall);
+    window.addEventListener("appinstalled", onInstalled);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onBeforeInstall);
+      window.removeEventListener("appinstalled", onInstalled);
+    };
+  }, []);
+
+  // Auto-open once for first-time visitors right after splash fades so assets preload quietly.
   useEffect(() => {
     if (checkedStorage) return;
     setCheckedStorage(true);
     try {
-      const seen = localStorage.getItem(GUIDE_SEEN_KEY);
-      if (seen) return;
+      if (localStorage.getItem(GUIDE_SEEN_KEY)) return;
     } catch {
       return;
     }
-    const timer = window.setTimeout(() => {
-      onAutoOpen();
-    }, 1150);
+    const timer = window.setTimeout(() => onAutoOpen(), 1100);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Reset to slide 1 whenever reopened from "How to use"
   useEffect(() => {
     if (open) {
       setSlideIdx(0);
@@ -125,7 +126,8 @@ export function HowToUseCard({
     const onKeyDown = (e: KeyboardEvent) => {
       if (phase === "loading") return;
       if (e.key === "Escape") finishAndClose();
-      if (e.key === "ArrowRight") setSlideIdx((i) => Math.min(SLIDES.length - 1, i + 1));
+      if (e.key === "ArrowRight")
+        setSlideIdx((i) => Math.min(TOTAL_SLIDES - 1, i + 1));
       if (e.key === "ArrowLeft") setSlideIdx((i) => Math.max(0, i - 1));
     };
     window.addEventListener("keydown", onKeyDown);
@@ -135,15 +137,16 @@ export function HowToUseCard({
     };
   }, [open, phase, finishAndClose]);
 
-  // Goal-gradient progress bar while finishing background tracker preload.
-  // Jumps quickly early, eases smoothly toward 92%, and snaps to 100% the instant ready.
+  // Goal-gradient progress bar while tracker warms up in the background.
   useEffect(() => {
     if (!open || phase !== "loading") return;
 
     if (modelStatus === "ready") {
-      // Never step backward if progress already climbed while waiting; otherwise sweep cleanly.
-      setProgress((prev) => (prev < 24 ? 24 : prev));
-      const t1 = window.setTimeout(() => setProgress((prev) => (prev < 72 ? 72 : prev)), 180);
+      setProgress((prev) => (prev < 28 ? 28 : prev));
+      const t1 = window.setTimeout(
+        () => setProgress((prev) => (prev < 74 ? 74 : prev)),
+        180,
+      );
       const t2 = window.setTimeout(() => setProgress(100), 460);
       const t3 = window.setTimeout(finishAndClose, 820);
       return () => {
@@ -155,7 +158,7 @@ export function HowToUseCard({
 
     if (modelStatus === "error") {
       setProgress(100);
-      const t = window.setTimeout(finishAndClose, 600);
+      const t = window.setTimeout(finishAndClose, 500);
       return () => window.clearTimeout(t);
     }
 
@@ -165,8 +168,8 @@ export function HowToUseCard({
       const elapsed = (Date.now() - startMs) / 1000;
       setProgress((prev) => {
         if (prev >= 92) return 92;
-        if (prev < 42) return Math.min(92, prev + 8);
-        if (prev < 72) return Math.min(92, prev + 4);
+        if (prev < 45) return Math.min(92, prev + 8);
+        if (prev < 74) return Math.min(92, prev + 4);
         return Math.min(92, prev + (elapsed < 6 ? 1.8 : 0.6));
       });
     }, 180);
@@ -194,6 +197,25 @@ export function HowToUseCard({
     setPhase("loading");
   };
 
+  const handleInstallClick = async () => {
+    if (!deferredPrompt) return;
+    await deferredPrompt.prompt();
+    const choice = await deferredPrompt.userChoice.catch(() => null);
+    if (choice?.outcome === "accepted") {
+      setInstalledNow(true);
+      setIsStandalone(true);
+    }
+    setDeferredPrompt(null);
+  };
+
+  const handleAuthFromGuide = (tab: "login" | "signup") => {
+    try {
+      localStorage.setItem(GUIDE_SEEN_KEY, "1");
+    } catch {}
+    onClose();
+    onOpenAuth(tab);
+  };
+
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     if (e.touches.length !== 1) return;
     touchStartXRef.current = e.touches[0].clientX;
@@ -213,15 +235,14 @@ export function HowToUseCard({
     }
     if (!isHorizontalSwipeRef.current) return;
 
-    // Gentle resistance when pulling past first or last slide
     const atEdge =
-      (slideIdx === 0 && dx > 0) || (slideIdx === SLIDES.length - 1 && dx < 0);
-    setDragOffsetPx(atEdge ? dx * 0.28 : dx);
+      (slideIdx === 0 && dx > 0) || (slideIdx === TOTAL_SLIDES - 1 && dx < 0);
+    setDragOffsetPx(atEdge ? dx * 0.25 : dx);
   };
 
   const handleTouchEnd = () => {
     if (touchStartXRef.current !== null && isHorizontalSwipeRef.current) {
-      if (dragOffsetPx <= -55 && slideIdx < SLIDES.length - 1) {
+      if (dragOffsetPx <= -55 && slideIdx < TOTAL_SLIDES - 1) {
         setSlideIdx((i) => i + 1);
       } else if (dragOffsetPx >= 55 && slideIdx > 0) {
         setSlideIdx((i) => i - 1);
@@ -235,58 +256,61 @@ export function HowToUseCard({
 
   if (!open || typeof document === "undefined") return null;
 
-  // ── Full-screen white loading handoff (runs after hitting Enter on Slide 3) ─
+  // Full-screen Apple-style loading handoff after final slide
   if (phase === "loading") {
     const statusText =
       modelStatus === "ready" || progress >= 100
-        ? "Ready — let’s train."
-        : progress < 40
-          ? "Starting movement tracker…"
-          : progress < 72
-            ? "Caching pose model on your device…"
-            : "Almost ready — first load only…";
+        ? "Ready"
+        : progress < 42
+          ? "Starting tracker..."
+          : progress < 74
+            ? "Saving model to device..."
+            : "Almost done...";
 
     return createPortal(
       <div
         role="status"
         aria-live="polite"
-        className="fixed inset-0 z-[95] flex flex-col items-center justify-center bg-[#f7f7f4] px-6"
+        className="fixed inset-0 z-[95] flex flex-col items-center justify-center bg-white px-6"
       >
-        <div className="flex w-full max-w-[300px] flex-col items-center text-center">
-          <FaultLineLogo size={64} variant="dark" className="rounded-xl shadow-xs" />
+        <div className="flex w-full max-w-[290px] flex-col items-center text-center">
+          <FaultFitLogo
+            size={76}
+            variant="dark"
+            className="shadow-[0_12px_32px_rgba(0,0,0,0.16)]"
+          />
 
-          <h2 className="mt-5 text-3xl font-semibold tracking-tight text-[#141413]">
-            Fault Line
+          <h2 className="font-rounded mt-5 text-[30px] font-bold tracking-[-0.03em] text-black">
+            {BRAND.name}
           </h2>
-          <p className="mt-1.5 font-mono text-[11px] uppercase tracking-[0.24em] text-[#686762]">
-            1% better everyday
+          <p className="mt-1 text-[13px] font-medium text-[#6e6e73]">
+            {BRAND.tagline}
           </p>
 
-          {/* Psychological goal-gradient progress bar */}
           <div className="mt-8 w-full">
-            <div className="mb-2 flex items-center justify-between font-mono text-[11px] text-[#52514c]">
-              <span>{statusText}</span>
-              <span className="font-semibold tabular-nums text-[#141413]">
+            <div className="mb-2 flex items-center justify-between text-[13px]">
+              <span className="font-medium text-[#6e6e73]">{statusText}</span>
+              <span className="font-rounded font-bold tabular-nums text-black">
                 {Math.round(progress)}%
               </span>
             </div>
-            <div className="h-[5px] w-full overflow-hidden rounded-full bg-[#e6e4de]">
+            <div className="h-[5px] w-full overflow-hidden rounded-full bg-[#e5e5ea]">
               <div
-                className="h-full rounded-full bg-[#D20A2E] transition-all duration-300 ease-out"
+                className="h-full rounded-full bg-[#ff0033] transition-all duration-300 ease-out"
                 style={{ width: `${Math.min(100, Math.max(8, progress))}%` }}
               />
             </div>
           </div>
 
-          <p className="mt-4 font-mono text-[10px] text-[#8d8c86]">
-            Saved locally after this — future opens are instant
+          <p className="mt-3 text-[12px] text-[#8e8e93]">
+            First visit only. Cached after this.
           </p>
 
           {showFallbackSkip && (
             <button
               type="button"
               onClick={finishAndClose}
-              className="mt-6 text-xs font-medium text-[#686762] underline underline-offset-4 transition hover:text-[#141413]"
+              className="mt-6 text-[13px] font-medium text-[#ff0033] hover:opacity-80"
             >
               Continue anyway
             </button>
@@ -297,59 +321,60 @@ export function HowToUseCard({
     );
   }
 
-  // ── Clean Swipeable 3-Card Carousel ─────────────────────────────────────────
-  const isLast = slideIdx === SLIDES.length - 1;
-  const pctComplete = Math.round(((slideIdx + 1) / SLIDES.length) * 100);
+  const isLast = slideIdx === TOTAL_SLIDES - 1;
 
   return createPortal(
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="How to use Fault Line"
-      className="fixed inset-0 z-[85] flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
+      aria-label={`Welcome to ${BRAND.name}`}
+      className="animate-backdrop-in fixed inset-0 z-[85] flex items-end justify-center bg-black/45 p-0 backdrop-blur-md sm:items-center sm:p-4"
       onClick={finishAndClose}
     >
       <div
-        className="w-full max-w-[380px] overflow-hidden rounded-2xl border border-[#e6e4de] bg-white p-5 shadow-2xl"
+        className="animate-sheet-in w-full max-w-[400px] overflow-hidden rounded-t-[28px] bg-white px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-3 shadow-2xl sm:rounded-[28px] sm:pb-6 sm:pt-4"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Top segmented progress bar (Story / psychological commitment style) */}
+        {/* iOS grab handle */}
+        <div className="mx-auto mb-3 h-1 w-9 rounded-full bg-[#d1d1d6] sm:hidden" />
+
+        {/* Slim top story-style progress segments */}
         <div className="flex items-center gap-1.5">
-          {SLIDES.map((s, idx) => (
+          {Array.from({ length: TOTAL_SLIDES }).map((_, idx) => (
             <button
-              key={s.id}
+              key={idx}
               type="button"
-              aria-label={`Go to ${s.step}`}
+              aria-label={`Slide ${idx + 1}`}
               onClick={() => setSlideIdx(idx)}
-              className="h-1 flex-1 overflow-hidden rounded-full bg-[#eceae3]"
+              className="h-1 flex-1 overflow-hidden rounded-full bg-[#e5e5ea]"
             >
               <div
                 className={`h-full rounded-full transition-all duration-300 ease-out ${
-                  idx <= slideIdx ? "w-full bg-[#141413]" : "w-0 bg-[#141413]"
+                  idx <= slideIdx ? "w-full bg-black" : "w-0 bg-black"
                 }`}
               />
             </button>
           ))}
         </div>
 
-        {/* Minimal header row */}
-        <div className="mt-3 flex items-center justify-between">
-          <span className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-[#8d8c86]">
-            {SLIDES[slideIdx].step} · {pctComplete}%
+        {/* Dismiss row */}
+        <div className="mt-2.5 flex items-center justify-between">
+          <span className="text-[12px] font-medium text-[#8e8e93]">
+            {slideIdx + 1} of {TOTAL_SLIDES}
           </span>
           <button
             type="button"
             onClick={finishAndClose}
-            aria-label="Close guide"
-            className="flex h-7 w-7 items-center justify-center rounded-md text-[#8d8c86] transition hover:bg-[#f1f0ec] hover:text-[#141413]"
+            aria-label="Close"
+            className="ios-press flex h-7 w-7 items-center justify-center rounded-full bg-[#f2f2f7] text-[#6e6e73] hover:text-black"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        {/* Swipeable horizontal track */}
+        {/* Swipeable track */}
         <div
-          className="mt-3 overflow-hidden touch-pan-y select-none"
+          className="mt-2 overflow-hidden touch-pan-y select-none"
           onTouchStart={handleTouchStart}
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
@@ -357,94 +382,209 @@ export function HowToUseCard({
           <div
             className={`flex ${
               dragOffsetPx === 0
-                ? "transition-transform duration-300 ease-out"
+                ? "transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]"
                 : ""
             }`}
             style={{
               transform: `translateX(calc(-${slideIdx * 100}% + ${dragOffsetPx}px))`,
             }}
           >
-            {SLIDES.map((slide) => {
-              const Icon = slide.icon;
-              const isWarn = slide.tone === "warn";
-              return (
-                <div key={slide.id} className="w-full shrink-0 px-0.5 py-1">
-                  <div
-                    className={`flex h-11 w-11 items-center justify-center rounded-xl border ${
-                      isWarn
-                        ? "border-[#D20A2E]/20 bg-[#D20A2E]/[0.06] text-[#D20A2E]"
-                        : "border-[#e6e4de] bg-[#f7f7f4] text-[#141413]"
-                    }`}
-                  >
-                    <Icon className="h-5 w-5" />
-                  </div>
+            {/* Slide 1: Camera placement */}
+            <div className="w-full shrink-0 py-2 pr-1">
+              <div className="flex h-12 w-12 items-center justify-center rounded-[14px] bg-[#f2f2f7] text-black">
+                <Camera className="h-6 w-6" />
+              </div>
+              <h2 className="mt-4 text-[26px] font-bold leading-tight tracking-[-0.025em] text-black">
+                Set up your camera
+              </h2>
+              <p className="mt-1.5 text-[15px] leading-snug text-[#6e6e73]">
+                A clean angle gives you reliable rep and fault calls.
+              </p>
 
-                  <p className="mt-4 font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-[#8d8c86]">
-                    {slide.eyebrow}
-                  </p>
-                  <h2 className="mt-1 text-2xl font-semibold tracking-tight text-[#141413]">
-                    {slide.title}
-                  </h2>
-
-                  <ul className="mt-5 space-y-3">
-                    {slide.points.map((pt) => (
-                      <li
-                        key={pt.bold}
-                        className="flex items-start gap-2.5 text-[14px] leading-snug text-[#454440]"
-                      >
-                        <span
-                          className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${
-                            isWarn ? "bg-[#D20A2E]" : "bg-[#141413]"
-                          }`}
-                        />
-                        <span>
-                          <strong className="font-semibold text-[#141413]">
-                            {pt.bold}
-                          </strong>{" "}
-                          — {pt.text}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
+              <div className="mt-5 divide-y divide-[#e5e5ea] rounded-[16px] bg-[#f2f2f7] px-4">
+                <div className="py-3 text-[15px] text-black">
+                  <span className="font-semibold">2 to 3 m back</span> at hip height
                 </div>
-              );
-            })}
+                <div className="py-3 text-[15px] text-black">
+                  <span className="font-semibold">Side or 45° angle</span> on a steady stand
+                </div>
+                <div className="py-3 text-[15px] text-black">
+                  <span className="font-semibold">Head to feet</span> fully in frame
+                </div>
+              </div>
+            </div>
+
+            {/* Slide 2: What to avoid */}
+            <div className="w-full shrink-0 py-2 pr-1">
+              <div className="flex h-12 w-12 items-center justify-center rounded-[14px] bg-[#ff0033]/10 text-[#ff0033]">
+                <AlertTriangle className="h-6 w-6" />
+              </div>
+              <h2 className="mt-4 text-[26px] font-bold leading-tight tracking-[-0.025em] text-black">
+                Avoid bad reads
+              </h2>
+              <p className="mt-1.5 text-[15px] leading-snug text-[#6e6e73]">
+                These are the most common reasons a clip miscounts.
+              </p>
+
+              <div className="mt-5 divide-y divide-[#e5e5ea] rounded-[16px] bg-[#f2f2f7] px-4">
+                <div className="py-3 text-[15px] text-black">
+                  Bright windows behind you or dark shadows
+                </div>
+                <div className="py-3 text-[15px] text-black">
+                  Cutting off ankles, hips, or overhead arms
+                </div>
+                <div className="py-3 text-[15px] text-black">
+                  Shaky handheld filming or people crossing
+                </div>
+                <div className="py-3 text-[15px] text-black">
+                  Baggy dark clothes hiding knee lines
+                </div>
+              </div>
+            </div>
+
+            {/* Slide 3: Add to Home Screen (native iOS & Android flows) */}
+            <div className="w-full shrink-0 py-2 pr-1">
+              <div className="flex h-12 w-12 items-center justify-center rounded-[14px] bg-black text-white">
+                <Smartphone className="h-6 w-6" />
+              </div>
+              <h2 className="mt-4 text-[26px] font-bold leading-tight tracking-[-0.025em] text-black">
+                Add to Home Screen
+              </h2>
+              <p className="mt-1.5 text-[15px] leading-snug text-[#6e6e73]">
+                Opens full-screen like a native app with no browser bar.
+              </p>
+
+              <div className="mt-5 rounded-[16px] bg-[#f2f2f7] p-4">
+                {isStandalone || installedNow ? (
+                  <div className="flex items-center gap-3 py-2 text-[15px] font-medium text-black">
+                    <CheckCircle2 className="h-5 w-5 shrink-0 text-[#34c759]" />
+                    Already installed on your Home Screen.
+                  </div>
+                ) : deferredPrompt ? (
+                  <div className="space-y-3">
+                    <p className="text-[14px] text-[#6e6e73]">
+                      Install {BRAND.name} in one tap for faster opens and gym access.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleInstallClick}
+                      className="ios-press inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-black text-[15px] font-semibold text-white"
+                    >
+                      <Download className="h-4 w-4" />
+                      Add to Home Screen
+                    </button>
+                  </div>
+                ) : (
+                  <ol className="space-y-3 text-[15px] text-black">
+                    <li className="flex items-center gap-3">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-white shadow-xs">
+                        <Share className="h-4 w-4 text-[#007aff]" />
+                      </span>
+                      <span>
+                        Tap <strong className="font-semibold">Share</strong> in Safari
+                        {isIos ? " at the bottom" : ""}
+                      </span>
+                    </li>
+                    <li className="flex items-center gap-3">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-white shadow-xs">
+                        <PlusSquare className="h-4 w-4 text-black" />
+                      </span>
+                      <span>
+                        Pick <strong className="font-semibold">Add to Home Screen</strong>
+                      </span>
+                    </li>
+                    <li className="flex items-center gap-3">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-white shadow-xs">
+                        <Check className="h-4 w-4 text-[#34c759]" />
+                      </span>
+                      <span>
+                        Tap <strong className="font-semibold">Add</strong>
+                      </span>
+                    </li>
+                  </ol>
+                )}
+              </div>
+            </div>
+
+            {/* Slide 4: Optional Account (Apple HIG style) */}
+            <div className="w-full shrink-0 py-2 pr-1">
+              <div className="flex h-12 w-12 items-center justify-center rounded-[14px] bg-[#f2f2f7] text-black">
+                {user ? (
+                  <UserCheck className="h-6 w-6 text-[#34c759]" />
+                ) : (
+                  <UserPlus className="h-6 w-6" />
+                )}
+              </div>
+              <h2 className="mt-4 text-[26px] font-bold leading-tight tracking-[-0.025em] text-black">
+                {user ? "You're all set" : "Save your progress"}
+              </h2>
+              <p className="mt-1.5 text-[15px] leading-snug text-[#6e6e73]">
+                {user
+                  ? `Signed in as @${user.displayName}. Your sets sync automatically.`
+                  : "Keep your history across devices and appear on the leaderboard."}
+              </p>
+
+              <div className="mt-5 space-y-2.5">
+                {user ? (
+                  <div className="flex items-center gap-2.5 rounded-[16px] bg-[#34c759]/10 px-4 py-3.5 text-[14px] font-medium text-[#1b7f36]">
+                    <CheckCircle2 className="h-5 w-5 shrink-0" />
+                    Synced and ready to train
+                  </div>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleAuthFromGuide("signup")}
+                      className="ios-press inline-flex h-12 w-full items-center justify-center rounded-full bg-[#ff0033] text-[15px] font-semibold text-white"
+                    >
+                      Create free account
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleAuthFromGuide("login")}
+                      className="ios-press inline-flex h-12 w-full items-center justify-center rounded-full bg-[#f2f2f7] text-[15px] font-semibold text-black"
+                    >
+                      Sign in
+                    </button>
+                    <p className="pt-1 text-center text-[12px] text-[#8e8e93]">
+                      Or tap below to start right away as a guest.
+                    </p>
+                  </>
+                )}
+              </div>
+            </div>
           </div>
         </div>
 
-        {/* Quiet background status hint */}
-        <div className="mt-6 flex items-center justify-between border-t border-[#f0efe9] pt-3 text-[11px]">
-          {modelStatus === "ready" ? (
-            <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.06em] text-[#52514c]">
-              <CheckCircle2 className="h-3.5 w-3.5 text-[#141413]" />
-              Tracker ready
-            </span>
-          ) : (
-            <span className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#8d8c86]">
-              Warming up in background…
-            </span>
-          )}
-          <span className="font-mono text-[10px] text-[#a3a19b]">
-            Swipe or tap
+        {/* Footer status + primary button */}
+        <div className="mt-5 flex items-center justify-between text-[12px] text-[#8e8e93]">
+          <span className="inline-flex items-center gap-1.5">
+            {modelStatus === "ready" ? (
+              <>
+                <CheckCircle2 className="h-3.5 w-3.5 text-[#34c759]" />
+                <span className="font-medium text-[#6e6e73]">Tracker ready</span>
+              </>
+            ) : (
+              <span>Preparing tracker...</span>
+            )}
           </span>
+          <span>Swipe to browse</span>
         </div>
 
-        {/* Navigation controls */}
-        <div className="mt-3 flex items-center gap-2">
+        <div className="mt-3 flex items-center gap-2.5">
           {slideIdx > 0 ? (
             <button
               type="button"
               onClick={() => setSlideIdx((i) => Math.max(0, i - 1))}
-              aria-label="Previous slide"
-              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-[#d6d3cb] bg-white text-[#141413] transition hover:border-[#141413]"
+              className="ios-press inline-flex h-12 items-center justify-center rounded-full bg-[#f2f2f7] px-5 text-[15px] font-semibold text-black"
             >
-              <ArrowLeft className="h-4 w-4" />
+              Back
             </button>
           ) : (
             <button
               type="button"
               onClick={finishAndClose}
-              className="inline-flex h-10 items-center justify-center rounded-md px-3 text-xs font-medium text-[#8d8c86] transition hover:text-[#141413]"
+              className="ios-press inline-flex h-12 items-center justify-center rounded-full px-4 text-[15px] font-medium text-[#6e6e73]"
             >
               Skip
             </button>
@@ -454,19 +594,17 @@ export function HowToUseCard({
             <button
               type="button"
               onClick={handleEnter}
-              className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-md bg-[#141413] px-4 text-xs font-semibold text-white transition hover:bg-[#2a2a28]"
+              className="ios-press inline-flex h-12 flex-1 items-center justify-center rounded-full bg-black text-[15px] font-semibold text-white"
             >
-              Enter Fault Line
-              <ArrowRight className="h-3.5 w-3.5" />
+              {user ? "Start Training" : "Continue as Guest"}
             </button>
           ) : (
             <button
               type="button"
-              onClick={() => setSlideIdx((i) => Math.min(SLIDES.length - 1, i + 1))}
-              className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-md bg-[#141413] px-4 text-xs font-semibold text-white transition hover:bg-[#2a2a28]"
+              onClick={() => setSlideIdx((i) => Math.min(TOTAL_SLIDES - 1, i + 1))}
+              className="ios-press inline-flex h-12 flex-1 items-center justify-center rounded-full bg-black text-[15px] font-semibold text-white"
             >
               Next
-              <ArrowRight className="h-3.5 w-3.5" />
             </button>
           )}
         </div>

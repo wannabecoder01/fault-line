@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Shield, Trash2 } from "lucide-react";
+import { ChevronLeft, Shield, Trash2 } from "lucide-react";
+import { BRAND } from "@/lib/brand";
 
 interface MeUser {
   id: string;
@@ -40,7 +41,7 @@ export default function PrivacyPage() {
       }
       setUser(null);
       setConfirming(false);
-      setStatus("Your account and all saved workout logs have been permanently deleted.");
+      setStatus("Your account and all saved sets have been deleted.");
     } catch {
       setError("Network error. Please try again.");
     } finally {
@@ -49,146 +50,128 @@ export default function PrivacyPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#f7f7f4] text-[#141413]">
-      <header className="sticky top-0 z-30 border-b border-[#e6e4de] bg-[#f7f7f4]/90 backdrop-blur-md">
-        <div className="mx-auto flex h-15 max-w-3xl items-center justify-between px-4 sm:px-6">
+    <div className="min-h-screen bg-[#f2f2f7] text-black">
+      <header className="sticky top-0 z-30 border-b border-[#e5e5ea] bg-[#f2f2f7]/80 backdrop-blur-xl">
+        <div className="mx-auto flex h-14 max-w-2xl items-center justify-between px-4 sm:px-6">
           <Link
             href="/"
-            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[#d6d3cb] bg-white px-3 text-xs font-medium text-[#141413] transition hover:border-[#141413]"
+            className="ios-press inline-flex items-center gap-0.5 text-[16px] font-medium text-[#ff0033]"
           >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Back to Fault Line
+            <ChevronLeft className="h-5 w-5" />
+            {BRAND.name}
           </Link>
-          <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#686762]">
-            Privacy &amp; Data
-          </span>
+          <span className="text-[14px] font-semibold text-black">Privacy</span>
+          <span className="w-16" aria-hidden="true" />
         </div>
       </header>
 
-      <main className="mx-auto max-w-3xl space-y-5 px-4 py-8 sm:px-6">
-        <section className="rounded-xl border border-[#e6e4de] bg-white p-6">
-          <div className="flex items-center gap-2.5">
-            <Shield className="h-5 w-5 text-[#141413]" />
-            <h1 className="text-xl font-semibold tracking-tight text-[#141413]">
-              Privacy &amp; Your Data
-            </h1>
+      <main className="mx-auto max-w-2xl space-y-5 px-4 pb-16 pt-6 sm:px-6">
+        <div className="px-1">
+          <div className="flex h-12 w-12 items-center justify-center rounded-[14px] bg-black text-white">
+            <Shield className="h-6 w-6" />
           </div>
-          <p className="mt-2 text-sm leading-relaxed text-[#52514c]">
-            Fault Line is built so your workout videos stay private by default. Here is
-            exactly what happens with your data — in plain English.
+          <h1 className="mt-3 text-[32px] font-bold tracking-[-0.025em] text-black">
+            Privacy &amp; Data
+          </h1>
+          <p className="mt-1 text-[15px] text-[#6e6e73]">
+            {BRAND.name} keeps your workout videos private on your phone.
           </p>
+        </div>
 
-          <div className="mt-6 space-y-5 text-sm leading-relaxed text-[#3d3c38]">
-            <div>
-              <h2 className="font-semibold text-[#141413]">
-                1. Videos stay on your device
-              </h2>
-              <p className="mt-1">
-                Live camera feeds and uploaded workout clips are analyzed directly inside
-                your browser using on-device pose tracking (MediaPipe BlazePose). Your raw
-                videos are <strong>never uploaded or stored</strong> on our servers.
-              </p>
-            </div>
+        <section className="ios-card divide-y divide-[#e5e5ea] overflow-hidden">
+          <div className="p-5">
+            <h2 className="text-[16px] font-semibold text-black">
+              Videos stay on your device
+            </h2>
+            <p className="mt-1 text-[14px] leading-relaxed text-[#6e6e73]">
+              Camera feeds and uploaded clips are analyzed inside your browser using
+              on-device pose tracking. Raw videos are never uploaded or stored on our
+              servers.
+            </p>
+          </div>
 
-            <div>
-              <h2 className="font-semibold text-[#141413]">
-                2. What we store when you use the app
-              </h2>
-              <ul className="mt-1 list-disc space-y-1 pl-5">
-                <li>
-                  <strong>Set summaries:</strong> Station name, rep counts, penalty risk,
-                  duration, and top form tips (so Progress and the Leaderboard work).
-                </li>
-                <li>
-                  <strong>Optional account info:</strong> If you create an account, we store
-                  your username, email, and a securely hashed password (via Supabase Auth).
-                  Your email is never shown on the public leaderboard.
-                </li>
-                <li>
-                  <strong>Device &amp; reliability logs:</strong> Basic browser/OS type,
-                  screen size, anonymous device ID, feedback notes, and error reports so we
-                  can fix bugs across phones.
-                </li>
-              </ul>
-            </div>
+          <div className="p-5">
+            <h2 className="text-[16px] font-semibold text-black">
+              What gets saved
+            </h2>
+            <ul className="mt-1.5 space-y-1.5 text-[14px] leading-relaxed text-[#6e6e73]">
+              <li>Set summaries (station, reps, penalty risk, pace, form tips)</li>
+              <li>Optional account (username, email, securely hashed password)</li>
+              <li>Anonymous device logs and error reports to fix phone issues</li>
+            </ul>
+          </div>
 
-            <div>
-              <h2 className="font-semibold text-[#141413]">3. Guest mode</h2>
-              <p className="mt-1">
-                You don&apos;t need an account to check your form. Guest sets are only linked
-                to a random device ID stored in your browser&apos;s localStorage.
-              </p>
-            </div>
+          <div className="p-5">
+            <h2 className="text-[16px] font-semibold text-black">Guest mode</h2>
+            <p className="mt-1 text-[14px] leading-relaxed text-[#6e6e73]">
+              No account required. Guest sets use a random device ID stored locally
+              in your browser.
+            </p>
+          </div>
 
-            <div>
-              <h2 className="font-semibold text-[#141413]">4. Cookies</h2>
-              <p className="mt-1">
-                We only use essential <code className="rounded bg-[#f1f0ec] px-1 font-mono text-xs">HttpOnly</code>{" "}
-                session cookies to keep you signed in. No ad trackers or third-party marketing
-                cookies.
-              </p>
-            </div>
+          <div className="p-5">
+            <h2 className="text-[16px] font-semibold text-black">Cookies</h2>
+            <p className="mt-1 text-[14px] leading-relaxed text-[#6e6e73]">
+              Essential HttpOnly session cookies only. No ad trackers or third-party
+              marketing cookies.
+            </p>
           </div>
         </section>
 
-        {/* Self-serve Account Deletion */}
-        <section className="rounded-xl border border-[#e6e4de] bg-white p-6">
-          <h2 className="text-sm font-semibold text-[#141413]">
-            Delete your account &amp; data
+        <section className="ios-card p-5">
+          <h2 className="text-[16px] font-semibold text-black">
+            Delete account &amp; data
           </h2>
 
           {status && (
-            <p className="mt-3 rounded-lg border border-[#e6e4de] bg-[#fafaf8] px-3 py-2 text-xs text-[#141413]">
+            <p className="mt-3 rounded-[12px] bg-[#34c759]/12 px-3.5 py-2.5 text-[13px] font-medium text-[#1e8e3e]">
               {status}
             </p>
           )}
           {error && (
-            <p className="mt-3 rounded-lg border border-[#D20A2E]/35 bg-[#D20A2E]/[0.05] px-3 py-2 text-xs text-[#a80824]">
+            <p className="mt-3 rounded-[12px] bg-[#ff0033]/12 px-3.5 py-2.5 text-[13px] font-medium text-[#d9002b]">
               {error}
             </p>
           )}
 
           {!user ? (
-            <p className="mt-2 text-xs text-[#686762]">
-              Sign in from the main app to delete an existing account and all its saved
-              sets, feedback, and logs permanently.
+            <p className="mt-1.5 text-[14px] text-[#6e6e73]">
+              Sign in from the main app to permanently delete your account and sets.
             </p>
           ) : !confirming ? (
             <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-              <p className="text-xs text-[#52514c]">
-                Signed in as <strong className="text-[#141413]">@{user.displayName}</strong>{" "}
-                ({user.email}). Deleting removes your profile, sets, leaderboard entry, and
-                feedback permanently.
+              <p className="text-[14px] text-[#6e6e73]">
+                Signed in as <strong className="text-black">@{user.displayName}</strong>.
               </p>
               <button
                 type="button"
                 onClick={() => setConfirming(true)}
-                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[#D20A2E]/40 bg-white px-3 text-xs font-medium text-[#D20A2E] transition hover:bg-[#D20A2E] hover:text-white"
+                className="ios-press inline-flex h-10 items-center gap-1.5 rounded-full bg-[#ff0033]/10 px-4 text-[14px] font-semibold text-[#ff0033]"
               >
-                <Trash2 className="h-3.5 w-3.5" />
+                <Trash2 className="h-4 w-4" />
                 Delete account
               </button>
             </div>
           ) : (
-            <div className="mt-3 space-y-3 rounded-lg border border-[#D20A2E]/35 bg-[#D20A2E]/[0.05] p-4">
-              <p className="text-xs font-medium text-[#a80824]">
-                Are you sure? This permanently deletes @{user.displayName} and cannot be
-                undone.
+            <div className="mt-3 space-y-3 rounded-[16px] bg-[#ff0033]/8 p-4">
+              <p className="text-[14px] font-medium text-[#d9002b]">
+                Permanently delete @{user.displayName} and all saved history? This
+                cannot be undone.
               </p>
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
                   disabled={busy}
                   onClick={handleDelete}
-                  className="rounded-md bg-[#D20A2E] px-4 py-1.5 text-xs font-medium text-white transition hover:bg-[#a80824] disabled:opacity-60"
+                  className="ios-press h-10 rounded-full bg-[#ff0033] px-5 text-[14px] font-semibold text-white disabled:opacity-50"
                 >
-                  {busy ? "Deleting..." : "Yes, permanently delete"}
+                  {busy ? "Deleting..." : "Delete permanently"}
                 </button>
                 <button
                   type="button"
                   disabled={busy}
                   onClick={() => setConfirming(false)}
-                  className="rounded-md border border-[#d6d3cb] bg-white px-4 py-1.5 text-xs font-medium text-[#52514c] hover:text-[#141413]"
+                  className="ios-press h-10 rounded-full bg-white px-5 text-[14px] font-semibold text-black"
                 >
                   Cancel
                 </button>

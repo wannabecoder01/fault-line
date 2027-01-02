@@ -1,15 +1,15 @@
 import type { MetadataRoute } from "next";
+import { BRAND } from "@/lib/brand";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Fault Line — HYROX Race Prep",
-    short_name: "Fault Line",
-    description:
-      "Train every HYROX station against official standards. 1% better everyday.",
+    name: `${BRAND.name} — HYROX Race Prep`,
+    short_name: BRAND.name,
+    description: BRAND.description,
     start_url: "/",
     display: "standalone",
-    background_color: "#f7f7f4",
-    theme_color: "#141413",
+    background_color: "#f2f2f7",
+    theme_color: "#0a0a0a",
     orientation: "portrait",
     icons: [
       {

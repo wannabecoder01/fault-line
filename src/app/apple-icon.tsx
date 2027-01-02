@@ -16,20 +16,23 @@ export default function AppleIcon() {
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          background: "#141413",
+          background: "linear-gradient(155deg, #1c1c1e 0%, #050506 100%)",
         }}
       >
         <svg
-          width="102"
-          height="102"
+          width="108"
+          height="108"
           viewBox="0 0 24 24"
           fill="none"
-          stroke="#f7f7f4"
-          strokeWidth="2.2"
           strokeLinecap="round"
           strokeLinejoin="round"
         >
-          <path d="M3 13h6l2.5-5 2.5 8 2-3H21" />
+          <path
+            d="M2.5 13h5l2.5-6 3 10.5 2.5-5.5 2 1h4"
+            stroke="#FFFFFF"
+            strokeWidth="2.4"
+          />
+          <circle cx="13" cy="17.5" r="1.45" fill="#FF0033" />
         </svg>
       </div>
     ),

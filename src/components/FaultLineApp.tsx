@@ -4,12 +4,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
-  ArrowLeft,
-  ArrowRight,
+  BarChart3,
   Camera,
   Check,
   CheckCircle2,
-  Clock,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardCheck,
+  HelpCircle,
   History,
   LogOut,
   Play,
@@ -21,14 +23,16 @@ import {
   Trash2,
   Upload,
   User,
-  Video,
   Zap,
 } from "lucide-react";
+import { BRAND } from "@/lib/brand";
 import {
   DEFAULT_COACH_THRESHOLDS,
   type CoachThresholds,
 } from "@/lib/coach-thresholds";
+import { ActivityRing } from "./ActivityRing";
 import { AuthModal, type ClientUser } from "./AuthModal";
+import { FaultFitLogo } from "./FaultLineLogo";
 import { FaultLineSplash } from "./FaultLineSplash";
 import { HowToUseCard } from "./HowToUseCard";
 import { ProgressView } from "./ProgressView";
@@ -118,6 +122,7 @@ export function FaultLineApp() {
   // Account & live config state
   const [user, setUser] = useState<ClientUser | null>(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const [authTab, setAuthTab] = useState<"login" | "signup">("login");
   const [showGuide, setShowGuide] = useState(false);
   const [configVersion, setConfigVersion] = useState<number>(0);
   const thresholdsRef = useRef<CoachThresholds>(DEFAULT_COACH_THRESHOLDS);
@@ -330,7 +335,7 @@ export function FaultLineApp() {
       ctx.clearRect(0, 0, width, height);
       if (!landmarks) return;
 
-      const stroke = isFault ? "#141413" : "#ffffff";
+      const stroke = isFault ? "#ff0033" : "#ffffff";
       ctx.lineWidth = Math.max(2, width / 220);
       ctx.lineCap = "round";
       ctx.strokeStyle = stroke;
@@ -351,10 +356,10 @@ export function FaultLineApp() {
         if (!p || (p.visibility ?? 1) < 0.3) continue;
         ctx.beginPath();
         ctx.arc(p.x * width, p.y * height, r, 0, Math.PI * 2);
-        ctx.fillStyle = isFault ? "#141413" : "#ffffff";
+        ctx.fillStyle = isFault ? "#ff0033" : "#34c759";
         ctx.fill();
         ctx.lineWidth = 2;
-        ctx.strokeStyle = isFault ? "#ffffff" : "#141413";
+        ctx.strokeStyle = "#ffffff";
         ctx.stroke();
       }
     },
@@ -798,69 +803,85 @@ export function FaultLineApp() {
     }, 60);
   };
 
+  const cleanPctSummary =
+    summary && isPenaltyMode && summary.totalReps > 0
+      ? Math.round((summary.cleanReps / summary.totalReps) * 100)
+      : summary && !isPenaltyMode && (summary.trackedFrames ?? 0) >= 5
+        ? summary.topIssues.length === 0
+          ? 100
+          : Math.max(35, 100 - summary.topIssues.length * 20)
+        : 0;
+
+  const navItems = [
+    { id: "check" as const, label: "Check", icon: Camera },
+    { id: "review" as const, label: "Review", icon: ClipboardCheck },
+    { id: "progress" as const, label: "Progress", icon: BarChart3 },
+  ];
+  const activeNavIdx = navItems.findIndex((item) => item.id === step);
+
   return (
-    <div className="min-h-screen bg-[#f7f7f4] text-[#141413]">
+    <div className="min-h-screen bg-[#f2f2f7] text-black">
       <FaultLineSplash />
       <HowToUseCard
         modelStatus={modelStatus}
+        user={user}
         open={showGuide}
         onClose={() => setShowGuide(false)}
         onAutoOpen={() => setShowGuide(true)}
+        onOpenAuth={(tab) => {
+          setAuthTab(tab);
+          setShowAuthModal(true);
+        }}
       />
-      {/* Minimal Header */}
-      <header className="sticky top-0 z-30 border-b border-[#e6e4de] bg-[#f7f7f4]/90 backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-2 px-3 sm:h-15 sm:px-6">
-          <div className="flex shrink-0 items-center gap-2">
-            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#141413] text-white sm:h-8 sm:w-8">
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M3 13h6l2.5-5 2.5 8 2-3H21" />
-              </svg>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="whitespace-nowrap text-[14px] font-semibold tracking-tight text-[#141413] sm:text-[15px]">
-                Fault Line
-              </span>
-              <span className="hidden rounded-sm bg-[#eceae3] px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-[#52514c] sm:inline">
-                HYROX
-              </span>
-            </div>
+
+      {/* Native iOS-style translucent top bar */}
+      <header className="sticky top-0 z-30 border-b border-black/[0.06] bg-[#f2f2f7]/80 backdrop-blur-xl">
+        <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
+          <div className="flex shrink-0 items-center gap-2.5">
+            <FaultFitLogo size={30} variant="dark" />
+            <span className="font-rounded whitespace-nowrap text-[17px] font-bold tracking-[-0.02em] text-black">
+              {BRAND.name}
+            </span>
           </div>
 
-          <div className="flex min-w-0 items-center gap-2">
-            <nav
-              aria-label="Navigation"
-              className="flex items-center gap-0.5 rounded-lg border border-[#e6e4de] bg-white p-0.5 sm:p-1"
+          {/* Desktop sliding segmented navigation */}
+          <nav
+            aria-label="Primary navigation"
+            className="relative hidden w-[290px] grid-cols-3 rounded-full bg-black/[0.06] p-1 md:grid"
+          >
+            <div
+              aria-hidden="true"
+              className="absolute bottom-1 top-1 w-[calc(33.333%-3px)] rounded-full bg-white shadow-[0_1px_4px_rgba(0,0,0,0.08)] transition-transform duration-250 ease-[cubic-bezier(0.32,0.72,0,1)]"
+              style={{
+                transform: `translateX(calc(${Math.max(0, activeNavIdx) * 100}% + ${
+                  4 + activeNavIdx * 1
+                }px))`,
+              }}
+            />
+            {navItems.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setStep(item.id)}
+                className={`relative z-10 rounded-full py-1.5 text-[13px] font-semibold transition-colors ${
+                  step === item.id ? "text-black" : "text-[#6e6e73] hover:text-black"
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </nav>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowGuide(true)}
+              aria-label="How to use"
+              title="How to use"
+              className="ios-press flex h-8 w-8 items-center justify-center rounded-full bg-white text-[#6e6e73] shadow-[0_1px_3px_rgba(0,0,0,0.06)] hover:text-black"
             >
-              {(
-                [
-                  { id: "check", label: "Check" },
-                  { id: "review", label: "Review" },
-                  { id: "progress", label: "Progress" },
-                ] as const
-              ).map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setStep(item.id)}
-                  className={`whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-medium transition sm:px-2.5 sm:text-xs ${
-                    step === item.id
-                      ? "bg-[#141413] text-white"
-                      : "text-[#686762] hover:text-[#141413]"
-                  }`}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </nav>
+              <HelpCircle className="h-4 w-4" />
+            </button>
 
             {user ? (
               <button
@@ -869,20 +890,24 @@ export function FaultLineApp() {
                   await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
                   setUser(null);
                 }}
-                title={`Signed in as @${user.displayName} — click to sign out`}
-                className="hidden h-8 items-center gap-1.5 rounded-md border border-[#d6d3cb] bg-white px-2.5 text-xs font-medium text-[#141413] hover:border-[#141413] sm:inline-flex"
+                title={`Signed in as @${user.displayName}`}
+                className="ios-press inline-flex h-8 items-center gap-1.5 rounded-full bg-white px-3 text-[13px] font-semibold text-black shadow-[0_1px_3px_rgba(0,0,0,0.06)]"
               >
-                <User className="h-3.5 w-3.5" />
-                <span className="max-w-[90px] truncate">@{user.displayName}</span>
-                <LogOut className="h-3 w-3 text-[#8d8c86]" />
+                <User className="h-3.5 w-3.5 text-[#ff0033]" />
+                <span className="max-w-[84px] truncate sm:max-w-[120px]">
+                  {user.displayName}
+                </span>
+                <LogOut className="hidden h-3 w-3 text-[#8e8e93] sm:inline" />
               </button>
             ) : (
               <button
                 type="button"
-                onClick={() => setShowAuthModal(true)}
-                className="hidden h-8 items-center gap-1.5 rounded-md border border-[#d6d3cb] bg-white px-3 text-xs font-medium text-[#141413] hover:border-[#141413] sm:inline-flex"
+                onClick={() => {
+                  setAuthTab("login");
+                  setShowAuthModal(true);
+                }}
+                className="ios-press inline-flex h-8 items-center rounded-full bg-black px-3.5 text-[13px] font-semibold text-white"
               >
-                <User className="h-3.5 w-3.5" />
                 Sign in
               </button>
             )}
@@ -890,105 +915,88 @@ export function FaultLineApp() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl px-4 pb-16 pt-6 sm:px-6 sm:pt-8">
-        {/* Mobile Account Bar */}
-        <div className="mb-3 flex items-center justify-between sm:hidden">
-          {user ? (
-            <button
-              type="button"
-              onClick={async () => {
-                await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
-                setUser(null);
-              }}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#141413]"
-            >
-              <User className="h-3.5 w-3.5" />@{user.displayName}
-              <span className="text-[#8d8c86]">· Sign out</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setShowAuthModal(true)}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#52514c] hover:text-[#141413]"
-            >
-              <User className="h-3.5 w-3.5" /> Sign in to sync &amp; compete
-            </button>
-          )}
-          {configVersion > 0 && (
-            <span className="font-mono text-[10px] text-[#8d8c86]">
+      <main className="mx-auto max-w-5xl px-4 pb-28 pt-5 sm:px-6 md:pb-16 md:pt-7">
+        {/* Large iOS Title */}
+        <div className="mb-4 flex items-baseline justify-between gap-3 px-0.5">
+          <h1 className="text-[34px] font-bold leading-none tracking-[-0.03em] text-black">
+            {step === "check"
+              ? "Check"
+              : step === "review"
+                ? "Review"
+                : "Progress"}
+          </h1>
+          {configVersion > 0 && step === "check" && (
+            <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#6e6e73] shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
               Rules v{configVersion}
             </span>
           )}
         </div>
 
+        {/* Station Selector (only on Check) */}
         {step === "check" && (
-          <>
-            {/* Compact Tagline */}
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h1 className="text-lg font-semibold tracking-tight text-[#141413] sm:text-xl">
-                Train clean. Shave time. Avoid penalties.
-              </h1>
-              <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#8d8c86]">
-                Step 1 of 2 · Station &amp; Check
-                {configVersion > 0 ? ` · Rules v${configVersion}` : ""}
-              </span>
-            </div>
-
-            {/* Clean 8-Station Selector (shown only on Check, zero dots) */}
-            <div className="mt-4 grid grid-cols-2 gap-1.5 sm:grid-cols-4 lg:grid-cols-8">
-              {HYROX_STATIONS.map((station) => {
-                const active = station.id === stationId;
-                return (
-                  <button
-                    key={station.id}
-                    type="button"
-                    onClick={() => handleSelectStation(station.id)}
-                    className={`flex flex-col items-start rounded-lg border px-2.5 py-2 text-left transition ${
-                      active
-                        ? "border-[#141413] bg-[#141413] text-white"
-                        : "border-[#e6e4de] bg-white text-[#2c2c29] hover:border-[#b9b7ae]"
+          <div className="no-scrollbar -mx-4 mb-5 flex snap-x gap-2 overflow-x-auto px-4 pb-1 md:mx-0 md:grid md:grid-cols-4 md:overflow-visible md:px-0 lg:grid-cols-8">
+            {HYROX_STATIONS.map((station) => {
+              const active = station.id === stationId;
+              return (
+                <button
+                  key={station.id}
+                  type="button"
+                  onClick={() => handleSelectStation(station.id)}
+                  className={`ios-press flex shrink-0 snap-start items-center gap-2 rounded-full px-4 py-2.5 text-left transition md:flex-col md:items-start md:gap-0.5 md:rounded-[16px] md:px-3.5 md:py-2.5 ${
+                    active
+                      ? "bg-black text-white shadow-[0_4px_14px_rgba(0,0,0,0.16)]"
+                      : "bg-white text-black shadow-[0_1px_3px_rgba(0,0,0,0.04)] hover:bg-[#fafafc]"
+                  }`}
+                >
+                  <span
+                    className={`font-rounded text-[11px] font-bold tabular-nums ${
+                      active ? "text-[#ff3b5c]" : "text-[#8e8e93]"
                     }`}
                   >
-                    <span
-                      className={`font-mono text-[9px] font-medium tracking-[0.1em] ${
-                        active ? "text-white/65" : "text-[#8d8c86]"
-                      }`}
-                    >
-                      0{station.order}
-                    </span>
-                    <span className="mt-0.5 text-xs font-medium leading-tight">
-                      {station.shortName}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </>
+                    0{station.order}
+                  </span>
+                  <span className="whitespace-nowrap text-[14px] font-semibold leading-tight md:whitespace-normal md:text-[13px]">
+                    {station.shortName}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         )}
 
         {step === "progress" && (
-          <ProgressView user={user} onOpenAuth={() => setShowAuthModal(true)} />
+          <ProgressView
+            user={user}
+            onOpenAuth={() => {
+              setAuthTab("signup");
+              setShowAuthModal(true);
+            }}
+          />
         )}
 
-        {/* STEP 1: Check (Upload / Camera + Standards checklist only) */}
+        {/* CHECK VIEW */}
         {step === "check" && (
-          <div className="animate-slide-up mt-5 grid gap-5 lg:grid-cols-12">
+          <div className="animate-slide-up grid gap-5 lg:grid-cols-12">
             <div className="lg:col-span-8">
-              <section className="rounded-xl border border-[#e6e4de] bg-white p-5 sm:p-6">
-                <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#f0efe9] pb-3.5">
+              <section className="ios-card p-5 sm:p-6">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-4">
                   <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-[10px] font-medium uppercase tracking-[0.1em] text-[#686762]">
-                        0{activeStation.order} · {activeStation.distanceOrReps}
-                      </span>
-                      <span className="rounded-sm border border-[#D20A2E]/20 bg-[#D20A2E]/[0.06] px-2 py-0.5 font-mono text-[10px] font-medium text-[#a80824]">
-                        {activeStation.penaltySummary}
-                      </span>
-                    </div>
-                    <h2 className="mt-1 text-2xl font-semibold tracking-tight text-[#141413]">
+                    <h2 className="text-[24px] font-bold leading-tight tracking-[-0.025em] text-black">
                       {activeStation.name}
                     </h2>
+                    <p className="mt-0.5 text-[14px] text-[#6e6e73]">
+                      {activeStation.penaltySummary}
+                    </p>
                   </div>
+                  <span
+                    className={`rounded-full px-3 py-1 text-[12px] font-semibold ${
+                      isPenaltyMode
+                        ? "bg-[#ff0033]/10 text-[#ff0033]"
+                        : "bg-[#f2f2f7] text-[#6e6e73]"
+                    }`}
+                  >
+                    {isPenaltyMode ? "Rep check" : "Form check"}
+                  </span>
                 </div>
 
                 <input
@@ -1000,54 +1008,57 @@ export function FaultLineApp() {
                 />
 
                 {errorMsg && (
-                  <div className="mt-4 rounded-lg border border-[#d6d3cb] bg-[#f7f7f4] px-4 py-3 text-xs text-[#141413]">
-                    {errorMsg}
+                  <div className="mb-4 flex items-start gap-2.5 rounded-[16px] bg-[#ff0033]/10 px-4 py-3 text-[13px] font-medium text-[#d9002b]">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>{errorMsg}</span>
                   </div>
                 )}
 
                 {mode === "idle" ? (
-                  <div className="mt-5 flex flex-col items-center justify-center rounded-lg border border-dashed border-[#d6d3cb] bg-[#fafaf8] px-6 py-12 text-center">
-                    <div className="flex h-11 w-11 items-center justify-center rounded-lg border border-[#e6e4de] bg-white text-[#141413]">
+                  <div className="ios-dark-card flex flex-col items-center justify-center px-6 py-12 text-center text-white sm:py-14">
+                    <div className="flex h-14 w-14 items-center justify-center rounded-[18px] bg-white/10 text-white">
                       {isPenaltyMode ? (
-                        <Camera className="h-5 w-5" />
+                        <Camera className="h-7 w-7" />
                       ) : (
-                        <Timer className="h-5 w-5" />
+                        <Timer className="h-7 w-7" />
                       )}
                     </div>
-                    <p className="mt-3.5 text-sm font-semibold text-[#141413]">
-                      Record or upload your set
-                    </p>
-                    <p className="mt-1 max-w-sm text-xs leading-relaxed text-[#686762]">
+                    <h3 className="mt-4 text-[20px] font-bold tracking-[-0.02em] text-white">
+                      Check a set
+                    </h3>
+                    <p className="mt-1.5 max-w-xs text-[14px] leading-snug text-white/65">
                       {activeStation.cameraAngleTip}
                     </p>
-                    <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+
+                    <div className="mt-6 flex w-full max-w-xs flex-col gap-2.5 sm:max-w-none sm:flex-row sm:justify-center">
                       <button
                         type="button"
                         onClick={handleStartCamera}
                         disabled={modelStatus === "loading"}
-                        className="inline-flex items-center gap-2 rounded-md bg-[#141413] px-5 py-2.5 text-xs font-medium text-white transition hover:bg-[#2a2a28] disabled:opacity-60"
+                        className="ios-press inline-flex h-12 items-center justify-center gap-2 rounded-full bg-[#ff0033] px-6 text-[15px] font-semibold text-white shadow-[0_6px_20px_rgba(255,0,51,0.35)] disabled:opacity-60"
                       >
                         <Camera className="h-4 w-4" />
-                        {modelStatus === "loading" ? "Loading tracker..." : "Start Camera"}
+                        {modelStatus === "loading" ? "Loading..." : "Start Camera"}
                       </button>
                       <button
                         type="button"
                         onClick={() => fileInputRef.current?.click()}
-                        className="inline-flex items-center gap-2 rounded-md border border-[#d6d3cb] bg-white px-5 py-2.5 text-xs font-medium text-[#141413] transition hover:border-[#141413]"
+                        className="ios-press inline-flex h-12 items-center justify-center gap-2 rounded-full bg-white px-6 text-[15px] font-semibold text-black"
                       >
                         <Upload className="h-4 w-4" />
                         Upload Video
                       </button>
                     </div>
+
                     {modelStatus === "loading" && (
-                      <p className="mt-3 font-mono text-[10px] uppercase tracking-[0.08em] text-[#8d8c86]">
-                        Preparing movement tracker (first load only)...
+                      <p className="mt-4 text-[12px] font-medium text-white/50">
+                        Warming up tracker in background...
                       </p>
                     )}
                   </div>
                 ) : (
-                  <div className="mt-5 space-y-4">
-                    <div className="relative overflow-hidden rounded-lg border border-[#e6e4de] bg-[#141413]">
+                  <div className="space-y-4">
+                    <div className="relative overflow-hidden rounded-[20px] bg-black">
                       <video
                         ref={videoRef}
                         src={mode === "video" ? (videoUrl ?? undefined) : undefined}
@@ -1075,73 +1086,75 @@ export function FaultLineApp() {
                         className="pointer-events-none absolute inset-0 h-full w-full object-contain"
                       />
                       <div className="pointer-events-none absolute left-3 top-3 flex flex-wrap items-center gap-2">
-                        <span className="rounded-sm bg-black/75 px-2.5 py-1 font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-white">
-                          {liveMetrics.intervalState} · {liveMetrics.phaseLabel}
+                        <span className="rounded-full bg-black/75 px-3 py-1 text-[12px] font-semibold text-white">
+                          {liveMetrics.phaseLabel}
                         </span>
                         {wakeLockActive && (
-                          <span className="rounded-sm bg-black/65 px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.06em] text-white/90">
-                            Screen awake
+                          <span className="rounded-full bg-black/65 px-2.5 py-1 text-[11px] font-medium text-white/85">
+                            Awake
                           </span>
                         )}
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2.5">
                       {mode === "video" && !isTracking && (
                         <button
                           type="button"
                           onClick={handleRunVideoCheck}
                           disabled={modelStatus === "loading"}
-                          className="inline-flex items-center gap-1.5 rounded-md bg-[#141413] px-4 py-2 text-xs font-medium text-white transition hover:bg-[#2a2a28] disabled:opacity-60"
+                          className="ios-press inline-flex h-11 items-center gap-2 rounded-full bg-[#ff0033] px-5 text-[15px] font-semibold text-white shadow-[0_4px_14px_rgba(255,0,51,0.3)] disabled:opacity-60"
                         >
-                          <Play className="h-3.5 w-3.5 fill-current" />
-                          {modelStatus === "loading" ? "Loading tracker..." : "Analyze Clip"}
+                          <Play className="h-4 w-4 fill-current" />
+                          {modelStatus === "loading" ? "Loading..." : "Analyze Clip"}
                         </button>
                       )}
                       {isTracking && (
                         <button
                           type="button"
                           onClick={handleStop}
-                          className="inline-flex items-center gap-1.5 rounded-md bg-[#D20A2E] px-4 py-2 text-xs font-medium text-white transition hover:bg-[#a80824]"
+                          className="ios-press inline-flex h-11 items-center gap-2 rounded-full bg-[#ff0033] px-5 text-[15px] font-semibold text-white"
                         >
-                          <Square className="h-3 w-3 fill-current" />
-                          Stop & Review
+                          <Square className="h-3.5 w-3.5 fill-current" />
+                          Stop &amp; Review
                         </button>
                       )}
                       <button
                         type="button"
                         onClick={() => handleSelectStation(stationId)}
-                        className="inline-flex items-center gap-1.5 rounded-md border border-[#d6d3cb] bg-white px-3.5 py-2 text-xs font-medium text-[#52514c] transition hover:border-[#141413] hover:text-[#141413]"
+                        className="ios-press inline-flex h-11 items-center gap-1.5 rounded-full bg-[#f2f2f7] px-4 text-[14px] font-semibold text-black"
                       >
                         <RotateCcw className="h-3.5 w-3.5" />
                         Reset
                       </button>
                       {mode === "video" && videoFileName && (
-                        <span className="truncate font-mono text-[11px] text-[#8d8c86]">
+                        <span className="max-w-[180px] truncate text-[12px] text-[#8e8e93]">
                           {videoFileName}
                         </span>
                       )}
                     </div>
 
-                    {/* Clean Minimal Counters — zero dots, monochrome */}
+                    {/* Apple Fitness rounded stat tiles */}
                     <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                       {isPenaltyMode ? (
                         <>
-                          <div className="rounded-lg border border-[#e6e4de] bg-[#fafaf8] p-3.5">
-                            <p className="font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-[#686762]">
-                              Clean Reps
+                          <div className="rounded-[18px] bg-[#f2f2f7] p-3.5">
+                            <p className="text-[12px] font-medium text-[#6e6e73]">
+                              Clean
                             </p>
-                            <p className="mt-1 font-mono text-2xl font-semibold text-[#141413] tabular-nums">
+                            <p className="font-rounded mt-1 text-[30px] font-bold leading-none text-[#248a3d] tabular-nums">
                               {liveMetrics.cleanReps}
                             </p>
                           </div>
-                          <div className="rounded-lg border border-[#e6e4de] bg-[#fafaf8] p-3.5">
-                            <p className="font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-[#686762]">
-                              Penalty Risk
+                          <div className="rounded-[18px] bg-[#f2f2f7] p-3.5">
+                            <p className="text-[12px] font-medium text-[#6e6e73]">
+                              Flagged
                             </p>
                             <p
-                              className={`mt-1 font-mono text-2xl font-semibold tabular-nums ${
-                                liveMetrics.riskReps > 0 ? "text-[#D20A2E]" : "text-[#141413]"
+                              className={`font-rounded mt-1 text-[30px] font-bold leading-none tabular-nums ${
+                                liveMetrics.riskReps > 0
+                                  ? "text-[#ff0033]"
+                                  : "text-black"
                               }`}
                             >
                               {liveMetrics.riskReps}
@@ -1149,78 +1162,77 @@ export function FaultLineApp() {
                           </div>
                         </>
                       ) : (
-                        <div className="col-span-2 rounded-lg border border-[#e6e4de] bg-[#fafaf8] p-3.5">
-                          <p className="font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-[#686762]">
-                            Focus State
+                        <div className="col-span-2 rounded-[18px] bg-[#f2f2f7] p-3.5">
+                          <p className="text-[12px] font-medium text-[#6e6e73]">
+                            Status
                           </p>
-                          <p className="mt-1 text-lg font-semibold text-[#141413]">
+                          <p className="mt-1 text-[20px] font-bold tracking-[-0.015em] text-black">
                             {liveMetrics.phaseLabel}
                           </p>
                         </div>
                       )}
-                      <div className="rounded-lg border border-[#e6e4de] bg-[#fafaf8] p-3.5">
-                        <p className="font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-[#686762]">
+                      <div className="rounded-[18px] bg-[#f2f2f7] p-3.5">
+                        <p className="text-[12px] font-medium text-[#6e6e73]">
                           {liveMetrics.primaryMetricLabel}
                         </p>
-                        <p className="mt-1 font-mono text-2xl font-semibold text-[#141413] tabular-nums">
+                        <p className="font-rounded mt-1 text-[30px] font-bold leading-none text-black tabular-nums">
                           {liveMetrics.primaryMetricValue}
                         </p>
                       </div>
-                      <div className="rounded-lg border border-[#e6e4de] bg-[#fafaf8] p-3.5">
-                        <p className="font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-[#686762]">
+                      <div className="rounded-[18px] bg-[#f2f2f7] p-3.5">
+                        <p className="text-[12px] font-medium text-[#6e6e73]">
                           {liveMetrics.secondaryMetricLabel}
                         </p>
-                        <p className="mt-1 font-mono text-2xl font-semibold text-[#141413] tabular-nums">
+                        <p className="font-rounded mt-1 text-[30px] font-bold leading-none text-black tabular-nums">
                           {liveMetrics.secondaryMetricValue}
                         </p>
                       </div>
                     </div>
 
                     <div
-                      className={`rounded-lg border px-4 py-2.5 text-xs leading-relaxed ${
+                      className={`rounded-[16px] px-4 py-3 text-[14px] leading-snug transition-colors ${
                         liveMetrics.isCurrentFault
-                          ? "border-[#D20A2E] bg-[#D20A2E] text-white"
-                          : "border-[#e6e4de] bg-[#fafaf8] text-[#454440]"
+                          ? "bg-[#ff0033] font-medium text-white"
+                          : "bg-[#f2f2f7] text-[#3a3a3c]"
                       }`}
                     >
-                      <strong className="font-semibold">Cue: </strong>
                       {liveMetrics.liveCue}
                     </div>
                   </div>
                 )}
 
-                <div className="mt-4 flex items-center justify-between gap-2 border-t border-[#f0efe9] pt-3.5">
+                <div className="mt-5 flex items-center justify-between border-t border-[#e5e5ea] pt-3.5">
                   <button
                     type="button"
                     onClick={() => setShowGuide(true)}
-                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[#8d8c86] transition hover:text-[#141413]"
+                    className="ios-press text-[14px] font-medium text-[#6e6e73] hover:text-black"
                   >
-                    How to use
+                    Camera guide
                   </button>
                   <button
                     type="button"
                     onClick={() => setStep("review")}
-                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[#52514c] transition hover:text-[#141413]"
+                    className="ios-press inline-flex items-center gap-0.5 text-[14px] font-semibold text-[#ff0033]"
                   >
-                    Tips & penalty traps
-                    <ArrowRight className="h-3.5 w-3.5" />
+                    Tips &amp; rules
+                    <ChevronRight className="h-4 w-4" />
                   </button>
                 </div>
               </section>
             </div>
 
-            {/* Right Rail: Standards checklist ONLY */}
+            {/* Right Rail: iOS Grouped Checklist */}
             <aside className="lg:col-span-4">
-              <section className="rounded-xl border border-[#e6e4de] bg-white p-5">
-                <div className="flex items-center justify-between border-b border-[#f0efe9] pb-3">
-                  <h2 className="text-xs font-semibold uppercase tracking-[0.08em] text-[#141413]">
-                    {activeStation.shortName} Standards
+              <section className="ios-card overflow-hidden">
+                <div className="flex items-center justify-between px-5 pb-3 pt-5">
+                  <h2 className="text-[17px] font-bold tracking-[-0.015em] text-black">
+                    Standards
                   </h2>
-                  <span className="font-mono text-[10px] text-[#8d8c86]">
+                  <span className="text-[12px] font-medium text-[#8e8e93]">
                     {activeStation.distanceOrReps}
                   </span>
                 </div>
-                <ul className="mt-3.5 space-y-3">
+                <ul className="divide-y divide-[#e5e5ea] px-5 pb-3">
                   {activeStation.checklist.map((item) => {
                     const checked = Boolean(checkedItems[item.id]);
                     return (
@@ -1228,33 +1240,33 @@ export function FaultLineApp() {
                         <button
                           type="button"
                           onClick={() => toggleChecklist(item.id)}
-                          className="flex w-full items-start gap-2.5 text-left"
+                          className="ios-press flex w-full items-start gap-3 py-3 text-left"
                         >
                           <span
-                            className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border transition ${
+                            className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition ${
                               checked
-                                ? "border-[#141413] bg-[#141413] text-white"
-                                : "border-[#cfccc4] bg-white"
+                                ? "border-[#34c759] bg-[#34c759] text-white"
+                                : "border-[#c7c7cc] bg-white"
                             }`}
                           >
-                            {checked && <Check className="h-3 w-3" />}
+                            {checked && <Check className="h-3 w-3 stroke-[3]" />}
                           </span>
-                          <div className="min-w-0 flex-1">
+                          <div className="min-w-0">
                             <p
-                              className={`text-xs leading-relaxed ${
+                              className={`text-[14px] leading-snug ${
                                 checked
-                                  ? "text-[#8d8c86] line-through"
-                                  : "text-[#262624]"
+                                  ? "text-[#8e8e93] line-through"
+                                  : "font-medium text-black"
                               }`}
                             >
                               {item.label}
                             </p>
                             <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                              <span className="rounded-sm bg-[#D20A2E]/[0.07] px-2 py-0.5 font-mono text-[10px] font-medium text-[#a80824]">
+                              <span className="text-[12px] text-[#8e8e93]">
                                 {item.penaltyRisk}
                               </span>
                               {item.autoChecked && (
-                                <span className="rounded-sm border border-[#e6e4de] bg-white px-2 py-0.5 font-mono text-[10px] font-medium text-[#52514c]">
+                                <span className="rounded-full bg-[#f2f2f7] px-2 py-0.5 text-[10px] font-semibold text-[#6e6e73]">
                                   Auto
                                 </span>
                               )}
@@ -1270,124 +1282,150 @@ export function FaultLineApp() {
           </div>
         )}
 
-        {/* STEP 2: Review (Session Summary + How to go faster + Penalty Traps + Recent History) */}
+        {/* REVIEW VIEW (no station grid — pure results focus) */}
         {step === "review" && (
-          <div className="animate-slide-up mt-5 space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="animate-slide-up space-y-5">
+            <div className="flex items-center justify-between">
               <button
                 type="button"
                 onClick={() => setStep("check")}
-                className="inline-flex items-center gap-1.5 rounded-md border border-[#d6d3cb] bg-white px-3.5 py-1.5 text-xs font-medium text-[#141413] transition hover:border-[#141413]"
+                className="ios-press inline-flex items-center gap-0.5 text-[15px] font-medium text-[#ff0033]"
               >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                Back to {activeStation.shortName} Check
+                <ChevronLeft className="h-5 w-5" />
+                {activeStation.shortName}
               </button>
-              <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#8d8c86]">
-                {activeStation.name}
-              </span>
             </div>
 
             {summary ? (
-              <section className="space-y-5 rounded-xl border border-[#e6e4de] bg-white p-5 sm:p-6">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <p className="font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-[#686762]">
-                      Session Analysis
-                    </p>
-                    <h2 className="mt-1 text-2xl font-semibold tracking-tight text-[#141413]">
-                      {isPenaltyMode
-                        ? summary.totalReps === 0
-                          ? "No reps detected"
-                          : `${summary.totalReps} reps · ${summary.cleanReps} clean · ${summary.riskReps} flagged`
-                        : (summary.trackedFrames ?? 0) < 5
-                          ? "Could not track movement clearly"
-                          : `${activeStation.name} · ${summary.durationSec}s`}
-                    </h2>
-                  </div>
-                  {((isPenaltyMode && summary.totalReps > 0) ||
-                    (!isPenaltyMode && (summary.trackedFrames ?? 0) >= 5)) && (
-                    <ShareSetCard
-                      summary={summary}
-                      username={user?.displayName ?? null}
+              <>
+                {/* Apple Fitness Dark Hero Result Card */}
+                <section className="ios-dark-card p-5 text-white sm:p-6">
+                  <div className="flex items-center justify-between gap-4">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[14px] font-medium text-white/60">
+                        {activeStation.name} · {summary.durationSec}s
+                      </p>
+                      <h2 className="font-rounded mt-1 text-[30px] font-bold leading-tight tracking-[-0.025em] text-white sm:text-[34px]">
+                        {isPenaltyMode
+                          ? summary.totalReps === 0
+                            ? "No reps found"
+                            : `${summary.cleanReps} of ${summary.totalReps} clean`
+                          : (summary.trackedFrames ?? 0) < 5
+                            ? "Low tracking"
+                            : `${summary.durationSec}s checked`}
+                      </h2>
+
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
+                        {isPenaltyMode && summary.totalReps > 0 && (
+                          <span
+                            className={`rounded-full px-3 py-1 text-[12px] font-semibold ${
+                              summary.riskReps > 0
+                                ? "bg-[#ff0033] text-white"
+                                : "bg-[#30d158]/20 text-[#30d158]"
+                            }`}
+                          >
+                            {summary.riskReps > 0
+                              ? summary.station === "wall-balls"
+                                ? `${summary.riskReps} flagged`
+                                : `+${summary.estimatedPenaltySec}s risk`
+                              : "Clean set"}
+                          </span>
+                        )}
+                        {summary.avgTempoSec && (
+                          <span className="rounded-full bg-white/10 px-3 py-1 text-[12px] font-medium text-white/85 tabular-nums">
+                            {summary.avgTempoSec.toFixed(1)}s/rep
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <ActivityRing
+                      percent={cleanPctSummary}
+                      size={104}
+                      strokeWidth={11}
+                      color={
+                        (isPenaltyMode && summary.riskReps > 0) ||
+                        (!isPenaltyMode && summary.topIssues.length > 0)
+                          ? "#ff0033"
+                          : "#30d158"
+                      }
+                      dark
+                      label={
+                        isPenaltyMode && summary.totalReps === 0
+                          ? "0"
+                          : `${cleanPctSummary}%`
+                      }
+                      sublabel="clean"
                     />
-                  )}
-                </div>
+                  </div>
 
-                {(summary.avgTempoSec || summary.fatigueDriftNote) && (
-                  <div className="flex flex-wrap gap-2 text-xs">
-                    {summary.avgTempoSec && (
-                      <span className="rounded-md border border-[#e6e4de] bg-[#fafaf8] px-3 py-1.5 font-mono text-[11px] text-[#141413]">
-                        Tempo: {summary.avgTempoSec.toFixed(1)}s/rep
-                        {summary.tempoNote ? ` · ${summary.tempoNote}` : ""}
-                      </span>
-                    )}
-                    {summary.fatigueDriftNote && (
-                      <span
-                        className={`rounded-md border px-3 py-1.5 font-mono text-[11px] ${
-                          summary.fatigueDriftNote.startsWith("Fatigue drift")
-                            ? "border-[#D20A2E]/25 bg-[#D20A2E]/[0.05] text-[#a80824]"
-                            : "border-[#e6e4de] bg-[#fafaf8] text-[#52514c]"
-                        }`}
-                      >
-                        {summary.fatigueDriftNote}
-                      </span>
+                  <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
+                    <p className="text-[13px] text-white/65">
+                      {summary.fatigueDriftNote ??
+                        summary.tempoNote ??
+                        "Check your breakdown below."}
+                    </p>
+                    {((isPenaltyMode && summary.totalReps > 0) ||
+                      (!isPenaltyMode && (summary.trackedFrames ?? 0) >= 5)) && (
+                      <ShareSetCard
+                        summary={summary}
+                        username={user?.displayName ?? null}
+                      />
                     )}
                   </div>
-                )}
+                </section>
 
+                {/* Issues / Clean Card */}
                 {isPenaltyMode && summary.totalReps === 0 ? (
-                  <div className="space-y-3 rounded-lg border border-[#D20A2E]/35 bg-[#D20A2E]/[0.05] p-4 text-xs text-[#141413]">
-                    <div className="flex items-start gap-2.5">
-                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#D20A2E]" />
+                  <section className="ios-card p-5">
+                    <div className="flex items-start gap-3">
+                      <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#ff0033]" />
                       <div>
-                        <p className="font-semibold">
-                          Could not count any full {activeStation.shortName} reps in this clip.
+                        <p className="text-[16px] font-semibold text-black">
+                          Could not count full {activeStation.shortName} reps
                         </p>
-                        <p className="mt-1 text-[#454440]">
-                          Don&apos;t treat this as a clean set. Quick fixes before you re-try:
-                        </p>
-                        <ul className="mt-2 list-disc space-y-1 pl-4 text-[#3d3c38]">
-                          <li>Step back so your full body (head to feet) stays inside the frame.</li>
-                          <li>Film from the side or 45° angle in bright lighting.</li>
-                          <li>Record at least 1–2 full reps from start to stand-up (5–15 seconds).</li>
+                        <ul className="mt-2 space-y-1 text-[14px] text-[#6e6e73]">
+                          <li>Step back so head to feet stay in frame.</li>
+                          <li>Film from the side or 45° angle in bright light.</li>
+                          <li>Record at least 1 or 2 full reps (5 to 15 seconds).</li>
                         </ul>
+                        <button
+                          type="button"
+                          onClick={() => setStep("check")}
+                          className="ios-press mt-4 inline-flex h-10 items-center gap-1.5 rounded-full bg-black px-5 text-[14px] font-semibold text-white"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" />
+                          Try again
+                        </button>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setStep("check")}
-                      className="inline-flex items-center gap-1.5 rounded-md bg-[#141413] px-3.5 py-2 text-xs font-medium text-white transition hover:bg-[#2a2a28]"
-                    >
-                      <RotateCcw className="h-3.5 w-3.5" />
-                      Try another clip
-                    </button>
-                  </div>
+                  </section>
                 ) : !isPenaltyMode && (summary.trackedFrames ?? 0) < 5 ? (
-                  <div className="space-y-3 rounded-lg border border-[#D20A2E]/35 bg-[#D20A2E]/[0.05] p-4 text-xs text-[#141413]">
-                    <div className="flex items-start gap-2.5">
-                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#D20A2E]" />
+                  <section className="ios-card p-5">
+                    <div className="flex items-start gap-3">
+                      <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#ff0033]" />
                       <div>
-                        <p className="font-semibold">
-                          Not enough clear body tracking to judge this {activeStation.shortName} set.
+                        <p className="text-[16px] font-semibold text-black">
+                          Not enough clear body tracking
                         </p>
-                        <ul className="mt-2 list-disc space-y-1 pl-4 text-[#3d3c38]">
-                          <li>Keep your shoulders, hips, and legs clearly visible on screen.</li>
-                          <li>Avoid dark backlighting or people walking directly in front of the camera.</li>
-                          <li>Record at least 4–6 seconds of continuous movement.</li>
+                        <ul className="mt-2 space-y-1 text-[14px] text-[#6e6e73]">
+                          <li>Keep shoulders, hips, and legs visible.</li>
+                          <li>Avoid strong backlighting or people blocking you.</li>
+                          <li>Record 4 to 6 seconds of movement.</li>
                         </ul>
+                        <button
+                          type="button"
+                          onClick={() => setStep("check")}
+                          className="ios-press mt-4 inline-flex h-10 items-center gap-1.5 rounded-full bg-black px-5 text-[14px] font-semibold text-white"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" />
+                          Try again
+                        </button>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setStep("check")}
-                      className="inline-flex items-center gap-1.5 rounded-md bg-[#141413] px-3.5 py-2 text-xs font-medium text-white transition hover:bg-[#2a2a28]"
-                    >
-                      <RotateCcw className="h-3.5 w-3.5" />
-                      Try another clip
-                    </button>
-                  </div>
+                  </section>
                 ) : summary.topIssues.length > 0 ? (
-                  <div className="space-y-2">
+                  <section className="ios-card divide-y divide-[#e5e5ea] overflow-hidden">
                     {summary.topIssues.map((issue) => {
                       const tag = isPenaltyMode
                         ? `${issue.count}x`
@@ -1399,94 +1437,97 @@ export function FaultLineApp() {
                       return (
                         <div
                           key={issue.faultCode}
-                          className="flex items-start gap-2.5 rounded-lg border border-[#D20A2E]/25 bg-[#D20A2E]/[0.04] px-4 py-3 text-xs text-[#141413]"
+                          className="flex items-start gap-3 p-4 sm:p-5"
                         >
-                          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#D20A2E]" />
-                          <div>
-                            <span className="font-semibold">
-                              {FAULT_LABELS[issue.faultCode] ??
-                                issue.faultCode.replace(/_/g, " ")}{" "}
-                              ({tag}):
-                            </span>{" "}
-                            {issue.fix}
+                          <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#ff0033]/10 text-[#ff0033]">
+                            <AlertTriangle className="h-4 w-4" />
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-[15px] font-semibold text-black">
+                                {FAULT_LABELS[issue.faultCode] ??
+                                  issue.faultCode.replace(/_/g, " ")}
+                              </p>
+                              <span className="shrink-0 rounded-full bg-[#ff0033]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#ff0033]">
+                                {tag}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 text-[14px] text-[#6e6e73]">
+                              {issue.fix}
+                            </p>
                           </div>
                         </div>
                       );
                     })}
-                  </div>
+                  </section>
                 ) : (
-                  <div className="flex items-center gap-2 rounded-lg border border-[#e6e4de] bg-[#fafaf8] px-4 py-3 text-xs font-medium text-[#141413]">
-                    <CheckCircle2 className="h-4 w-4 shrink-0 text-[#141413]" />
-                    Good set — no major issues caught. Check the common mistakes below to stay sharp.
-                  </div>
+                  <section className="ios-card flex items-center gap-3 p-5">
+                    <CheckCircle2 className="h-6 w-6 shrink-0 text-[#34c759]" />
+                    <p className="text-[15px] font-medium text-black">
+                      No major issues caught in this set.
+                    </p>
+                  </section>
                 )}
 
-                {/* Always show common mistakes to stay critical & helpful */}
-                <div className="rounded-lg border border-[#f0efe9] bg-[#fafaf8] p-4">
-                  <p className="font-mono text-[10px] font-medium uppercase tracking-[0.1em] text-[#686762]">
-                    Also watch out for on {activeStation.shortName}
-                  </p>
-                  <ul className="mt-2.5 space-y-1.5 text-xs leading-relaxed text-[#3d3c38]">
-                    {activeStation.commonMistakes.map((mistake, i) => (
-                      <li key={i} className="flex items-start gap-2">
-                        <span className="mt-0.5 font-mono text-[10px] text-[#686762]">
-                          {i + 1}.
-                        </span>
-                        <span>{mistake}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
+                {/* Rep Breakdown */}
                 {summary.reps.length > 0 && (
-                  <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
-                    {summary.reps.map((rep) => (
-                      <div
-                        key={rep.repNumber}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#f0efe9] bg-[#fafaf8] px-3.5 py-2.5 text-xs"
-                      >
-                        <div className="flex items-center gap-2.5">
-                          <span className="font-mono font-medium text-[#141413]">
-                            #{rep.repNumber}
-                          </span>
-                          <span
-                            className={`rounded-sm px-2 py-0.5 font-mono text-[10px] font-medium ${
-                              rep.outcome === "clean"
-                                ? "bg-[#f1f0ec] text-[#454440]"
-                                : "bg-[#D20A2E] text-white"
-                            }`}
-                          >
-                            {rep.penaltyLabel}
-                          </span>
-                          <span className="text-[#52514c]">{rep.keyMetricLabel}</span>
+                  <section className="space-y-2">
+                    <h3 className="px-1 text-[20px] font-bold tracking-[-0.02em] text-black">
+                      Reps
+                    </h3>
+                    <div className="ios-card max-h-64 divide-y divide-[#e5e5ea] overflow-y-auto">
+                      {summary.reps.map((rep) => (
+                        <div
+                          key={rep.repNumber}
+                          className="flex items-center justify-between gap-3 px-4 py-3 sm:px-5"
+                        >
+                          <div className="flex items-center gap-3">
+                            <span
+                              className={`font-rounded flex h-7 w-7 items-center justify-center rounded-full text-[12px] font-bold tabular-nums ${
+                                rep.outcome === "clean"
+                                  ? "bg-[#34c759]/12 text-[#1e8e3e]"
+                                  : "bg-[#ff0033] text-white"
+                              }`}
+                            >
+                              {rep.repNumber}
+                            </span>
+                            <div>
+                              <p className="text-[14px] font-semibold text-black">
+                                {rep.penaltyLabel}
+                              </p>
+                              <p className="text-[12px] text-[#8e8e93]">
+                                {rep.keyMetricLabel}
+                              </p>
+                            </div>
+                          </div>
+                          {mode === "video" && (
+                            <button
+                              type="button"
+                              onClick={() => jumpVideoTo(rep.timestampSec)}
+                              className="ios-press inline-flex items-center gap-1 rounded-full bg-[#f2f2f7] px-3 py-1 text-[12px] font-semibold text-black tabular-nums"
+                            >
+                              <Play className="h-3 w-3 fill-current" />
+                              {formatSeconds(rep.timestampSec)}
+                            </button>
+                          )}
                         </div>
-                        {mode === "video" && (
-                          <button
-                            type="button"
-                            onClick={() => jumpVideoTo(rep.timestampSec)}
-                            className="inline-flex items-center gap-1 font-mono text-[11px] text-[#141413] hover:underline"
-                          >
-                            <Clock className="h-3 w-3" />
-                            {formatSeconds(rep.timestampSec)}
-                          </button>
-                        )}
-                      </div>
-                    ))}
-                  </div>
+                      ))}
+                    </div>
+                  </section>
                 )}
 
-                {/* Minimal Feedback */}
-                <div className="border-t border-[#f0efe9] pt-4">
+                {/* Feedback Card */}
+                <section className="ios-card p-5">
                   {fbSaved ? (
-                    <p className="flex items-center gap-2 text-xs font-medium text-[#141413]">
-                      <Check className="h-4 w-4" />
-                      Feedback saved.
+                    <p className="flex items-center gap-2 text-[15px] font-medium text-[#1e8e3e]">
+                      <CheckCircle2 className="h-5 w-5 text-[#34c759]" />
+                      Thanks, feedback saved.
                     </p>
                   ) : (
-                    <div className="space-y-3">
+                    <div className="space-y-3.5">
                       <div className="flex flex-wrap items-center justify-between gap-3">
-                        <span className="text-xs font-medium text-[#141413]">
-                          Helpful analysis?
+                        <span className="text-[15px] font-semibold text-black">
+                          Was this accurate?
                         </span>
                         <div className="flex items-center gap-2">
                           <button
@@ -1495,22 +1536,22 @@ export function FaultLineApp() {
                               setFbRating("good");
                               setFbTags([]);
                             }}
-                            className={`inline-flex h-8 items-center gap-1.5 rounded-md border px-3.5 text-xs font-medium transition ${
+                            className={`ios-press inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-[13px] font-semibold transition ${
                               fbRating === "good"
-                                ? "border-[#141413] bg-[#141413] text-white"
-                                : "border-[#d6d3cb] bg-white hover:border-[#141413]"
+                                ? "bg-[#34c759] text-white"
+                                : "bg-[#f2f2f7] text-black"
                             }`}
                           >
                             <ThumbsUp className="h-3.5 w-3.5" />
-                            Good
+                            Accurate
                           </button>
                           <button
                             type="button"
                             onClick={() => setFbRating("bad")}
-                            className={`inline-flex h-8 items-center gap-1.5 rounded-md border px-3.5 text-xs font-medium transition ${
+                            className={`ios-press inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-[13px] font-semibold transition ${
                               fbRating === "bad"
-                                ? "border-[#D20A2E] bg-[#D20A2E] text-white"
-                                : "border-[#d6d3cb] bg-white hover:border-[#D20A2E] hover:text-[#D20A2E]"
+                                ? "bg-[#ff0033] text-white"
+                                : "bg-[#f2f2f7] text-black"
                             }`}
                           >
                             <ThumbsDown className="h-3.5 w-3.5" />
@@ -1523,7 +1564,12 @@ export function FaultLineApp() {
                         <div className="space-y-2.5">
                           {fbRating === "bad" && (
                             <div className="flex flex-wrap gap-1.5">
-                              {["Missed fault", "False alarm", "Wrong cue", "Hard angle"].map((tag) => {
+                              {[
+                                "Missed fault",
+                                "False alarm",
+                                "Wrong cue",
+                                "Hard angle",
+                              ].map((tag) => {
                                 const on = fbTags.includes(tag);
                                 return (
                                   <button
@@ -1531,13 +1577,15 @@ export function FaultLineApp() {
                                     type="button"
                                     onClick={() =>
                                       setFbTags((p) =>
-                                        p.includes(tag) ? p.filter((x) => x !== tag) : [...p, tag],
+                                        p.includes(tag)
+                                          ? p.filter((x) => x !== tag)
+                                          : [...p, tag],
                                       )
                                     }
-                                    className={`rounded-sm border px-3 py-1 text-[11px] font-medium transition ${
+                                    className={`ios-press rounded-full px-3.5 py-1.5 text-[12px] font-semibold transition ${
                                       on
-                                        ? "border-[#141413] bg-[#141413] text-white"
-                                        : "border-[#d6d3cb] bg-[#fafaf8] text-[#52514c]"
+                                        ? "bg-black text-white"
+                                        : "bg-[#f2f2f7] text-[#6e6e73]"
                                     }`}
                                   >
                                     {tag}
@@ -1552,47 +1600,54 @@ export function FaultLineApp() {
                               value={fbNote}
                               onChange={(e) => setFbNote(e.target.value)}
                               placeholder="Optional note..."
-                              className="flex-1 rounded-md border border-[#d6d3cb] bg-[#fafaf8] px-3.5 py-2 text-xs outline-none focus:border-[#141413]"
+                              className="flex-1 rounded-[14px] bg-[#f2f2f7] px-4 py-2.5 text-[14px] text-black outline-none placeholder:text-[#8e8e93]"
                             />
                             <button
                               type="button"
                               disabled={fbBusy}
                               onClick={submitFeedback}
-                              className="rounded-md bg-[#141413] px-5 py-2 text-xs font-medium text-white transition hover:bg-[#2a2a28] disabled:opacity-60"
+                              className="ios-press h-10 rounded-full bg-black px-5 text-[14px] font-semibold text-white disabled:opacity-50"
                             >
-                              {fbBusy ? "Saving..." : "Submit"}
+                              {fbBusy ? "Saving..." : "Send"}
                             </button>
                           </div>
                         </div>
                       )}
                     </div>
                   )}
-                </div>
-              </section>
+                </section>
+              </>
             ) : (
-              <section className="rounded-xl border border-dashed border-[#d6d3cb] bg-white px-6 py-8 text-center">
-                <p className="text-sm font-semibold text-[#141413]">
-                  No session recorded yet
+              <section className="ios-card px-6 py-10 text-center">
+                <p className="text-[17px] font-semibold text-black">
+                  No set checked yet
                 </p>
-                <p className="mt-1 text-xs text-[#686762]">
-                  Run a camera or video check first to see your rep breakdown here, or review the race tips below.
+                <p className="mt-1 text-[14px] text-[#6e6e73]">
+                  Record or upload a clip on Check to see your breakdown here.
                 </p>
+                <button
+                  type="button"
+                  onClick={() => setStep("check")}
+                  className="ios-press mt-4 inline-flex h-10 items-center rounded-full bg-[#ff0033] px-5 text-[14px] font-semibold text-white"
+                >
+                  Go to Check
+                </button>
               </section>
             )}
 
+            {/* Common Mistakes & Faster Reps */}
             <div className="grid gap-5 lg:grid-cols-12">
-              {/* How to go faster */}
-              <section className="rounded-xl border border-[#e6e4de] bg-white p-5 sm:p-6 lg:col-span-7">
-                <div className="flex items-center gap-2 border-b border-[#f0efe9] pb-3">
-                  <Zap className="h-4 w-4 text-[#141413]" />
-                  <h2 className="text-xs font-semibold uppercase tracking-[0.08em] text-[#141413]">
-                    How to go faster · {activeStation.shortName}
-                  </h2>
+              <section className="ios-card p-5 sm:p-6 lg:col-span-7">
+                <div className="flex items-center gap-2 pb-3">
+                  <Zap className="h-4 w-4 text-[#ff0033]" />
+                  <h3 className="text-[18px] font-bold tracking-[-0.015em] text-black">
+                    Faster {activeStation.shortName}
+                  </h3>
                 </div>
-                <ul className="mt-4 space-y-3 text-sm leading-relaxed text-[#3d3c38]">
+                <ul className="divide-y divide-[#e5e5ea] text-[14px] leading-snug text-[#3a3a3c]">
                   {activeStation.timeSavingTips.map((tip, idx) => (
-                    <li key={idx} className="flex items-start gap-3">
-                      <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-sm bg-[#141413] font-mono text-[10px] font-medium text-white">
+                    <li key={idx} className="flex items-start gap-3 py-3">
+                      <span className="font-rounded mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#f2f2f7] text-[12px] font-bold text-black">
                         {idx + 1}
                       </span>
                       <span>{tip}</span>
@@ -1601,123 +1656,155 @@ export function FaultLineApp() {
                 </ul>
               </section>
 
-              {/* Recent Practice */}
-              <section className="rounded-xl border border-[#e6e4de] bg-white p-5 sm:p-6 lg:col-span-5">
-                <div className="flex items-center justify-between border-b border-[#f0efe9] pb-3">
-                  <div className="flex items-center gap-2">
-                    <History className="h-4 w-4 text-[#141413]" />
-                    <h2 className="text-xs font-semibold uppercase tracking-[0.08em] text-[#141413]">
-                      Recent Practice
-                    </h2>
-                  </div>
-                  {sessions.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSessions([]);
-                        try {
-                          localStorage.removeItem(STORAGE_SESSIONS_KEY);
-                        } catch {}
-                      }}
-                      className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-wider text-[#686762] hover:text-[#141413]"
-                    >
-                      <Trash2 className="h-3 w-3" />
-                      Clear
-                    </button>
-                  )}
-                </div>
-                {sessions.length === 0 ? (
-                  <p className="mt-4 text-xs leading-relaxed text-[#8d8c86]">
-                    Your completed practice sets appear here.
-                  </p>
-                ) : (
-                  <ul className="mt-2 divide-y divide-[#f0efe9]">
-                    {sessions.map((s) => (
-                      <li
-                        key={s.id}
-                        className="flex items-center justify-between py-2.5 text-xs"
-                      >
-                        <div className="min-w-0 pr-3">
-                          <p className="truncate font-medium text-[#141413]">
-                            {HYROX_STATION_MAP[s.station]?.shortName ?? s.station}
-                          </p>
-                          <p className="font-mono text-[10px] text-[#8d8c86]">
-                            <Video className="mr-1 inline h-2.5 w-2.5" />
-                            {s.totalReps > 0
-                              ? `${s.cleanReps} clean · ${s.riskReps} flagged`
-                              : `${s.durationSec}s`}
-                          </p>
-                        </div>
-                        <span
-                          className={`rounded-sm px-2 py-0.5 font-mono text-[10px] font-medium ${
-                            HYROX_STATION_MAP[s.station]?.analysisMode === "penalty_check" &&
-                            s.totalReps === 0
-                              ? "bg-[#D20A2E]/10 text-[#a80824]"
-                              : s.riskReps === 0
-                                ? "bg-[#f1f0ec] text-[#454440]"
-                                : "bg-[#D20A2E] text-white"
-                          }`}
-                        >
-                          {HYROX_STATION_MAP[s.station]?.analysisMode === "penalty_check" &&
-                          s.totalReps === 0
-                            ? "0 reps"
-                            : s.riskReps === 0
-                              ? HYROX_STATION_MAP[s.station]?.analysisMode === "penalty_check"
-                                ? "Clean"
-                                : "Checked"
-                              : s.station === "wall-balls"
-                                ? `${s.riskReps} check`
-                                : `+${s.estimatedPenaltySec}s`}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
+              <section className="ios-card p-5 sm:p-6 lg:col-span-5">
+                <h3 className="pb-3 text-[18px] font-bold tracking-[-0.015em] text-black">
+                  Common mistakes
+                </h3>
+                <ul className="divide-y divide-[#e5e5ea] text-[14px] leading-snug text-[#3a3a3c]">
+                  {activeStation.commonMistakes.map((mistake, i) => (
+                    <li key={i} className="py-3">
+                      {mistake}
+                    </li>
+                  ))}
+                </ul>
               </section>
             </div>
 
-            {/* Race-Day Penalty Traps — shown AFTER analysis */}
-            <section className="rounded-xl border border-[#e6e4de] bg-white p-5 sm:p-6">
-              <h2 className="border-b border-[#f0efe9] pb-3 text-xs font-semibold uppercase tracking-[0.08em] text-[#141413]">
-                Race-Day Penalty Traps to Avoid
-              </h2>
-              <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {/* Race Rules */}
+            <section className="space-y-2.5">
+              <h3 className="px-1 text-[20px] font-bold tracking-[-0.02em] text-black">
+                Race rules
+              </h3>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {HYROX_GENERAL_TRAPS.map((trap) => (
-                  <div
-                    key={trap.id}
-                    className="rounded-lg border border-[#f0efe9] bg-[#fafaf8] p-3.5"
-                  >
+                  <div key={trap.id} className="ios-card p-4">
                     <div className="flex items-start justify-between gap-2">
-                      <span className="text-xs font-semibold text-[#141413]">
+                      <span className="text-[14px] font-semibold text-black">
                         {trap.title}
                       </span>
-                      <span className="shrink-0 rounded-sm border border-[#D20A2E]/25 bg-[#D20A2E]/[0.06] px-2 py-0.5 font-mono text-[10px] font-medium text-[#a80824]">
+                      <span className="shrink-0 rounded-full bg-[#ff0033]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#ff0033]">
                         {trap.penalty}
                       </span>
                     </div>
-                    <p className="mt-1.5 text-[11px] leading-relaxed text-[#686762]">
+                    <p className="mt-1.5 text-[13px] leading-snug text-[#6e6e73]">
                       {trap.detail}
                     </p>
                   </div>
                 ))}
               </div>
             </section>
+
+            {/* Recent Local Practice */}
+            {sessions.length > 0 && (
+              <section className="space-y-2.5">
+                <div className="flex items-center justify-between px-1">
+                  <h3 className="flex items-center gap-1.5 text-[20px] font-bold tracking-[-0.02em] text-black">
+                    <History className="h-4 w-4 text-[#6e6e73]" />
+                    Recent sets
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSessions([]);
+                      try {
+                        localStorage.removeItem(STORAGE_SESSIONS_KEY);
+                      } catch {}
+                    }}
+                    className="ios-press inline-flex items-center gap-1 text-[13px] font-medium text-[#ff0033]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Clear
+                  </button>
+                </div>
+                <div className="ios-card overflow-hidden">
+                  <ul className="divide-y divide-[#e5e5ea]">
+                    {sessions.map((s) => {
+                      const st = HYROX_STATION_MAP[s.station];
+                      const isBad =
+                        (st?.analysisMode === "penalty_check" && s.totalReps === 0) ||
+                        s.riskReps > 0;
+                      return (
+                        <li
+                          key={s.id}
+                          className="flex items-center justify-between gap-3 px-4 py-3 sm:px-5"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate text-[15px] font-semibold text-black">
+                              {st?.shortName ?? s.station}
+                            </p>
+                            <p className="text-[12px] text-[#8e8e93]">
+                              {s.totalReps > 0
+                                ? `${s.cleanReps} clean, ${s.riskReps} flagged`
+                                : `${s.durationSec}s`}
+                            </p>
+                          </div>
+                          <span
+                            className={`rounded-full px-3 py-1 text-[12px] font-semibold ${
+                              isBad
+                                ? "bg-[#ff0033]/12 text-[#ff0033]"
+                                : "bg-[#34c759]/12 text-[#1e8e3e]"
+                            }`}
+                          >
+                            {st?.analysisMode === "penalty_check" && s.totalReps === 0
+                              ? "0 reps"
+                              : s.riskReps === 0
+                                ? "Clean"
+                                : s.station === "wall-balls"
+                                  ? `${s.riskReps} flagged`
+                                  : `+${s.estimatedPenaltySec}s`}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              </section>
+            )}
           </div>
         )}
 
-        <footer className="mt-12 border-t border-[#e6e4de] pt-5 text-center text-[11px] text-[#8d8c86]">
-          <span>
-            Fault Line is an independent HYROX training companion, not affiliated with or an official judge for HYROX.
-          </span>
-          <span className="mx-2">·</span>
-          <Link href="/privacy" className="underline underline-offset-2 hover:text-[#141413]">
-            Privacy &amp; Delete Account
-          </Link>
+        <footer className="mt-12 text-center text-[12px] text-[#8e8e93]">
+          <p>
+            {BRAND.name} is an independent training app, not affiliated with HYROX.
+          </p>
+          <p className="mt-1.5">
+            <Link href="/privacy" className="font-medium text-[#6e6e73] hover:text-black">
+              Privacy &amp; Delete Account
+            </Link>
+          </p>
         </footer>
       </main>
 
+      {/* Native iOS frosted Bottom Tab Bar (mobile only) */}
+      <nav
+        aria-label="Mobile navigation"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-black/[0.08] bg-white/82 backdrop-blur-2xl md:hidden"
+        style={{ paddingBottom: "max(0.5rem, env(safe-area-inset-bottom))" }}
+      >
+        <div className="mx-auto grid max-w-md grid-cols-3 pt-1.5">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = step === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setStep(item.id)}
+                className={`ios-press flex flex-col items-center gap-0.5 py-1 transition-colors ${
+                  active ? "text-[#ff0033]" : "text-[#8e8e93]"
+                }`}
+              >
+                <Icon className="h-[22px] w-[22px]" strokeWidth={active ? 2.4 : 1.9} />
+                <span className="text-[10px] font-semibold">{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
       {showAuthModal && (
         <AuthModal
+          initialTab={authTab}
           onClose={() => setShowAuthModal(false)}
           onSuccess={(u) => setUser(u)}
         />

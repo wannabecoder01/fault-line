@@ -1,7 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Eye, EyeOff, X } from "lucide-react";
+import { BRAND } from "@/lib/brand";
 
 export interface ClientUser {
   id: string;
@@ -29,6 +31,19 @@ export function AuthModal({
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [onClose]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -63,46 +78,59 @@ export function AuthModal({
     }
   };
 
-  return (
+  if (typeof document === "undefined") return null;
+
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-xs"
+      className="animate-backdrop-in fixed inset-0 z-[90] flex items-end justify-center bg-black/45 p-0 backdrop-blur-md sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label={tab === "signup" ? "Create account" : "Sign in"}
+      onClick={onClose}
     >
-      <div className="w-full max-w-sm rounded-xl border border-[#e6e4de] bg-white p-6">
+      <div
+        className="animate-sheet-in w-full max-w-[390px] rounded-t-[28px] bg-white px-6 pb-[max(1.75rem,env(safe-area-inset-bottom))] pt-3 shadow-2xl sm:rounded-[28px] sm:pb-6 sm:pt-5"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="mx-auto mb-3 h-1 w-9 rounded-full bg-[#d1d1d6] sm:hidden" />
+
         <div className="flex items-start justify-between">
           <div>
-            <h2 className="text-base font-semibold tracking-tight text-[#141413]">
-              {tab === "signup" ? "Create account" : "Sign in"}
+            <h2 className="text-[22px] font-bold tracking-[-0.02em] text-black">
+              {tab === "signup" ? `Join ${BRAND.name}` : "Sign in"}
             </h2>
-            <p className="mt-0.5 text-xs text-[#686762]">
+            <p className="mt-0.5 text-[14px] text-[#6e6e73]">
               {tab === "signup"
-                ? "Instant signup — no email verification needed."
-                : "Sync progress across your phone and laptop."}
+                ? "Takes 10 seconds. No email check."
+                : "Sync progress across your devices."}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="rounded-md p-1 text-[#8d8c86] hover:text-[#141413]"
+            className="ios-press flex h-8 w-8 items-center justify-center rounded-full bg-[#f2f2f7] text-[#6e6e73] hover:text-black"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="mt-4 grid grid-cols-2 gap-1 rounded-lg border border-[#e6e4de] bg-[#f7f7f4] p-1">
+        {/* Sliding iOS segmented control */}
+        <div className="relative mt-5 grid grid-cols-2 rounded-full bg-[#f2f2f7] p-1">
+          <div
+            aria-hidden="true"
+            className={`absolute bottom-1 top-1 w-[calc(50%-4px)] rounded-full bg-white shadow-[0_1px_4px_rgba(0,0,0,0.08)] transition-transform duration-250 ease-[cubic-bezier(0.32,0.72,0,1)] ${
+              tab === "signup" ? "translate-x-[calc(100%+4px)]" : "translate-x-1"
+            }`}
+          />
           <button
             type="button"
             onClick={() => {
               setTab("login");
               setError(null);
             }}
-            className={`rounded-md py-1.5 text-xs font-medium transition ${
-              tab === "login"
-                ? "bg-white text-[#141413] shadow-xs"
-                : "text-[#686762] hover:text-[#141413]"
+            className={`relative z-10 rounded-full py-2 text-[14px] font-semibold transition-colors ${
+              tab === "login" ? "text-black" : "text-[#6e6e73]"
             }`}
           >
             Sign in
@@ -113,21 +141,19 @@ export function AuthModal({
               setTab("signup");
               setError(null);
             }}
-            className={`rounded-md py-1.5 text-xs font-medium transition ${
-              tab === "signup"
-                ? "bg-white text-[#141413] shadow-xs"
-                : "text-[#686762] hover:text-[#141413]"
+            className={`relative z-10 rounded-full py-2 text-[14px] font-semibold transition-colors ${
+              tab === "signup" ? "text-black" : "text-[#6e6e73]"
             }`}
           >
             Create account
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-4 space-y-3">
+        <form onSubmit={handleSubmit} className="mt-5 space-y-3.5">
           {tab === "signup" ? (
             <>
               <div>
-                <label className="mb-1 block font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-[#686762]">
+                <label className="mb-1.5 block text-[13px] font-medium text-[#6e6e73]">
                   Username
                 </label>
                 <input
@@ -138,12 +164,12 @@ export function AuthModal({
                   autoComplete="username"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder="e.g. runner_01"
-                  className="w-full rounded-md border border-[#d6d3cb] bg-[#fafaf8] px-3 py-2 text-sm outline-none focus:border-[#141413]"
+                  placeholder="runner_01"
+                  className="w-full rounded-[14px] bg-[#f2f2f7] px-4 py-3 text-[16px] text-black outline-none ring-2 ring-transparent transition placeholder:text-[#aeaeb2] focus:bg-[#ebebf0] focus:ring-black/15"
                 />
               </div>
               <div>
-                <label className="mb-1 block font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-[#686762]">
+                <label className="mb-1.5 block text-[13px] font-medium text-[#6e6e73]">
                   Email
                 </label>
                 <input
@@ -153,13 +179,13 @@ export function AuthModal({
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="you@example.com"
-                  className="w-full rounded-md border border-[#d6d3cb] bg-[#fafaf8] px-3 py-2 text-sm outline-none focus:border-[#141413]"
+                  className="w-full rounded-[14px] bg-[#f2f2f7] px-4 py-3 text-[16px] text-black outline-none ring-2 ring-transparent transition placeholder:text-[#aeaeb2] focus:bg-[#ebebf0] focus:ring-black/15"
                 />
               </div>
             </>
           ) : (
             <div>
-              <label className="mb-1 block font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-[#686762]">
+              <label className="mb-1.5 block text-[13px] font-medium text-[#6e6e73]">
                 Username or email
               </label>
               <input
@@ -168,14 +194,14 @@ export function AuthModal({
                 autoComplete="username"
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
-                placeholder="username or you@example.com"
-                className="w-full rounded-md border border-[#d6d3cb] bg-[#fafaf8] px-3 py-2 text-sm outline-none focus:border-[#141413]"
+                placeholder="you@example.com"
+                className="w-full rounded-[14px] bg-[#f2f2f7] px-4 py-3 text-[16px] text-black outline-none ring-2 ring-transparent transition placeholder:text-[#aeaeb2] focus:bg-[#ebebf0] focus:ring-black/15"
               />
             </div>
           )}
 
           <div>
-            <label className="mb-1 block font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-[#686762]">
+            <label className="mb-1.5 block text-[13px] font-medium text-[#6e6e73]">
               Password
             </label>
             <div className="relative">
@@ -187,21 +213,25 @@ export function AuthModal({
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder={tab === "signup" ? "At least 8 characters" : "Enter password"}
-                className="w-full rounded-md border border-[#d6d3cb] bg-[#fafaf8] px-3 py-2 pr-9 text-sm outline-none focus:border-[#141413]"
+                className="w-full rounded-[14px] bg-[#f2f2f7] px-4 py-3 pr-11 text-[16px] text-black outline-none ring-2 ring-transparent transition placeholder:text-[#aeaeb2] focus:bg-[#ebebf0] focus:ring-black/15"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((p) => !p)}
                 aria-label={showPassword ? "Hide password" : "Show password"}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#8d8c86] hover:text-[#141413]"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-[#8e8e93] hover:text-black"
               >
-                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                {showPassword ? (
+                  <EyeOff className="h-5 w-5" />
+                ) : (
+                  <Eye className="h-5 w-5" />
+                )}
               </button>
             </div>
           </div>
 
           {error && (
-            <p className="rounded-md border border-[#D20A2E]/35 bg-[#D20A2E]/[0.05] px-3 py-2 text-xs text-[#a80824]">
+            <p className="rounded-[12px] bg-[#ff0033]/10 px-3.5 py-2.5 text-[13px] font-medium text-[#d9002b]">
               {error}
             </p>
           )}
@@ -209,16 +239,17 @@ export function AuthModal({
           <button
             type="submit"
             disabled={busy}
-            className="w-full rounded-md bg-[#141413] px-4 py-2.5 text-xs font-medium text-white transition hover:bg-[#2a2a28] disabled:opacity-60"
+            className="ios-press mt-2 h-12 w-full rounded-full bg-black text-[15px] font-semibold text-white disabled:opacity-50"
           >
             {busy
-              ? "Working..."
+              ? "Please wait..."
               : tab === "signup"
-                ? "Create account"
-                : "Sign in"}
+                ? "Create Account"
+                : "Sign In"}
           </button>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
