@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArrowDownRight, ArrowUpRight, Minus, RefreshCw, Video } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, Minus, RefreshCw, Trophy, Video } from "lucide-react";
 import { getDeviceId } from "@/lib/analytics";
 import { HYROX_STATION_MAP, type HyroxStationId } from "@/lib/hyrox-rules";
 import { FAULT_LABELS } from "@/lib/pose-analyzers";
 import type { ClientUser } from "./AuthModal";
+import { LeaderboardView } from "./LeaderboardView";
 
 interface StationProgress {
   stationId: HyroxStationId;
@@ -92,6 +93,7 @@ function TrendBadge({ delta }: { delta: number | null }) {
 }
 
 export function ProgressView({ user, onOpenAuth }: ProgressViewProps) {
+  const [subTab, setSubTab] = useState<"progress" | "leaderboard">("progress");
   const [data, setData] = useState<ProgressResponse | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -113,43 +115,84 @@ export function ProgressView({ user, onOpenAuth }: ProgressViewProps) {
 
   return (
     <div className="animate-slide-up mt-5 space-y-5">
+      {/* Unified Progress / Leaderboard Toggle */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-semibold tracking-tight text-[#141413]">
-            Your Progress
-          </h2>
-          <p className="text-xs text-[#686762]">
-            {user
-              ? `Synced across devices for @${user.displayName}${
-                  data?.devicesUsed.length
-                    ? ` (${data.devicesUsed.join(", ")})`
-                    : ""
-                }`
-              : "Showing practice from this device only. Sign in to sync across devices and join the leaderboard."}
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {!user && (
-            <button
-              type="button"
-              onClick={onOpenAuth}
-              className="rounded-md bg-[#141413] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#2a2a28]"
-            >
-              Sign in / Join
-            </button>
-          )}
+        <div
+          role="tablist"
+          aria-label="Progress sections"
+          className="inline-flex items-center gap-0.5 rounded-lg border border-[#e6e4de] bg-white p-0.5"
+        >
           <button
             type="button"
-            onClick={load}
-            disabled={loading}
-            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[#d6d3cb] bg-white px-3 text-xs font-medium hover:border-[#141413] disabled:opacity-60"
+            role="tab"
+            aria-selected={subTab === "progress"}
+            onClick={() => setSubTab("progress")}
+            className={`rounded-md px-3.5 py-1.5 text-xs font-medium transition ${
+              subTab === "progress"
+                ? "bg-[#141413] text-white"
+                : "text-[#686762] hover:text-[#141413]"
+            }`}
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-            Refresh
+            My Progress
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === "leaderboard"}
+            onClick={() => setSubTab("leaderboard")}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-medium transition ${
+              subTab === "leaderboard"
+                ? "bg-[#141413] text-white"
+                : "text-[#686762] hover:text-[#141413]"
+            }`}
+          >
+            <Trophy className="h-3.5 w-3.5" />
+            Leaderboard
           </button>
         </div>
+
+        {subTab === "progress" && (
+          <div className="flex items-center gap-2">
+            {!user && (
+              <button
+                type="button"
+                onClick={onOpenAuth}
+                className="rounded-md bg-[#141413] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#2a2a28]"
+              >
+                Sign in / Join
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={load}
+              disabled={loading}
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[#d6d3cb] bg-white px-3 text-xs font-medium hover:border-[#141413] disabled:opacity-60"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+              Refresh
+            </button>
+          </div>
+        )}
       </div>
+
+      {subTab === "leaderboard" ? (
+        <LeaderboardView user={user} onOpenAuth={onOpenAuth} />
+      ) : (
+        <>
+          <div>
+            <h2 className="text-lg font-semibold tracking-tight text-[#141413]">
+              Your Progress
+            </h2>
+            <p className="text-xs text-[#686762]">
+              {user
+                ? `Synced across devices for @${user.displayName}${
+                    data?.devicesUsed.length
+                      ? ` (${data.devicesUsed.join(", ")})`
+                      : ""
+                  }`
+                : "Showing practice from this device only. Sign in to sync across devices and join the leaderboard."}
+            </p>
+          </div>
 
       {/* Overview KPIs */}
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -315,6 +358,8 @@ export function ProgressView({ user, onOpenAuth }: ProgressViewProps) {
             })}
           </ul>
         </section>
+      )}
+        </>
       )}
     </div>
   );

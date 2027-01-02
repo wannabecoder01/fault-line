@@ -30,7 +30,6 @@ import {
 } from "@/lib/coach-thresholds";
 import { AuthModal, type ClientUser } from "./AuthModal";
 import { FaultLineSplash } from "./FaultLineSplash";
-import { LeaderboardView } from "./LeaderboardView";
 import { ProgressView } from "./ProgressView";
 import { ShareSetCard } from "./ShareSetCard";
 import {
@@ -66,12 +65,11 @@ type PoseLandmarkerType = {
 };
 
 type InputMode = "idle" | "camera" | "video";
-type FlowStep = "check" | "review" | "progress" | "leaderboard";
+type FlowStep = "check" | "review" | "progress";
 
 const STORAGE_SESSIONS_KEY = "faultline_sessions_v1";
 const STORAGE_CHECKLIST_KEY = "faultline_checklist_v1";
-const POSE_MODEL_URL =
-  "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
+const POSE_MODEL_URL = "/mediapipe/models/pose_landmarker_lite.task";
 
 function formatSeconds(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -128,6 +126,7 @@ export function FaultLineApp() {
   const streamRef = useRef<MediaStream | null>(null);
   const landmarkerRef = useRef<PoseLandmarkerType | null>(null);
   const landmarkerLoadingRef = useRef<Promise<PoseLandmarkerType> | null>(null);
+  const startingRef = useRef<boolean>(false);
   const savedForRunRef = useRef<boolean>(false);
   const rafRef = useRef<number | null>(null);
   const lastVideoTimeRef = useRef<number>(-1);
@@ -298,6 +297,16 @@ export function FaultLineApp() {
     return loader;
   }, [stationId]);
 
+  // Preload the self-hosted pose model + WASM in the background immediately after mount
+  // so Start Camera and Analyze Clip feel instant (cached permanently via immutable headers).
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      ensureLandmarker().catch(() => {});
+    }, 150);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const drawSkeleton = useCallback(
     (landmarks: NormalizedLandmark[] | null, isFault: boolean) => {
       const canvas = canvasRef.current;
@@ -427,6 +436,10 @@ export function FaultLineApp() {
 
   const runDetectionLoop = useCallback(
     (inputMode: "camera" | "video") => {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
       let lastRunMs = 0;
       let lastAdvanceMs = performance.now();
       let retriedPlay = false;
@@ -563,6 +576,8 @@ export function FaultLineApp() {
   };
 
   const handleStartCamera = async () => {
+    if (startingRef.current) return;
+    startingRef.current = true;
     stopStreamAndLoop();
     setSummary(null);
     setErrorMsg(null);
@@ -598,13 +613,20 @@ export function FaultLineApp() {
       }, 60);
     } catch (err) {
       const raw = err instanceof Error ? err.message : "";
+      const isStandalone =
+        typeof window !== "undefined" &&
+        window.matchMedia?.("(display-mode: standalone)").matches;
       const msg = /not allowed|denied/i.test(raw)
-        ? "Camera access is blocked. Allow Camera in Safari/Browser Settings, or tap Upload Video."
+        ? isStandalone
+          ? "Camera is blocked in the Home Screen app. Allow Camera in iPhone Settings → Apps → Safari (or use Upload Video)."
+          : "Camera access is blocked. Allow Camera in Safari/Browser Settings, or tap Upload Video."
         : raw || "Camera permission was denied. Allow camera access and try again.";
       setErrorMsg(msg);
       setMode("idle");
       setIsTracking(false);
       reportClientError("CAMERA_START_ERROR", raw || msg, { stationId });
+    } finally {
+      startingRef.current = false;
     }
   };
 
@@ -638,7 +660,16 @@ export function FaultLineApp() {
   };
 
   const handleRunVideoCheck = async () => {
-    if (!videoRef.current || mode !== "video" || isTracking || modelStatus === "loading") return;
+    if (
+      startingRef.current ||
+      !videoRef.current ||
+      mode !== "video" ||
+      isTracking ||
+      modelStatus === "loading"
+    ) {
+      return;
+    }
+    startingRef.current = true;
     trackEvent("run_analysis_click", { stationId });
     try {
       const video = videoRef.current;
@@ -693,6 +724,8 @@ export function FaultLineApp() {
       const msg = err instanceof Error ? err.message : "Could not analyze video.";
       setErrorMsg(msg);
       reportClientError("VIDEO_ANALYSIS_ERROR", msg, { stationId });
+    } finally {
+      startingRef.current = false;
     }
   };
 
@@ -804,7 +837,6 @@ export function FaultLineApp() {
                   { id: "check", label: "Check" },
                   { id: "review", label: "Review" },
                   { id: "progress", label: "Progress" },
-                  { id: "leaderboard", label: "Board" },
                 ] as const
               ).map((item) => (
                 <button
@@ -881,7 +913,7 @@ export function FaultLineApp() {
           )}
         </div>
 
-        {(step === "check" || step === "review") && (
+        {step === "check" && (
           <>
             {/* Compact Tagline */}
             <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -889,14 +921,12 @@ export function FaultLineApp() {
                 Train clean. Shave time. Avoid penalties.
               </h1>
               <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#8d8c86]">
-                {step === "check"
-                  ? "Step 1 of 2 · Station & Check"
-                  : "Step 2 of 2 · Results & Tips"}
+                Step 1 of 2 · Station &amp; Check
                 {configVersion > 0 ? ` · Rules v${configVersion}` : ""}
               </span>
             </div>
 
-            {/* Clean 8-Station Selector (zero dots) */}
+            {/* Clean 8-Station Selector (shown only on Check, zero dots) */}
             <div className="mt-4 grid grid-cols-2 gap-1.5 sm:grid-cols-4 lg:grid-cols-8">
               {HYROX_STATIONS.map((station) => {
                 const active = station.id === stationId;
@@ -930,10 +960,6 @@ export function FaultLineApp() {
 
         {step === "progress" && (
           <ProgressView user={user} onOpenAuth={() => setShowAuthModal(true)} />
-        )}
-
-        {step === "leaderboard" && (
-          <LeaderboardView user={user} onOpenAuth={() => setShowAuthModal(true)} />
         )}
 
         {/* STEP 1: Check (Upload / Camera + Standards checklist only) */}
@@ -994,18 +1020,22 @@ export function FaultLineApp() {
                         className="inline-flex items-center gap-2 rounded-md bg-[#141413] px-5 py-2.5 text-xs font-medium text-white transition hover:bg-[#2a2a28] disabled:opacity-60"
                       >
                         <Camera className="h-4 w-4" />
-                        {modelStatus === "loading" ? "Loading..." : "Start Camera"}
+                        {modelStatus === "loading" ? "Loading tracker..." : "Start Camera"}
                       </button>
                       <button
                         type="button"
                         onClick={() => fileInputRef.current?.click()}
-                        disabled={modelStatus === "loading"}
-                        className="inline-flex items-center gap-2 rounded-md border border-[#d6d3cb] bg-white px-5 py-2.5 text-xs font-medium text-[#141413] transition hover:border-[#141413] disabled:opacity-60"
+                        className="inline-flex items-center gap-2 rounded-md border border-[#d6d3cb] bg-white px-5 py-2.5 text-xs font-medium text-[#141413] transition hover:border-[#141413]"
                       >
                         <Upload className="h-4 w-4" />
                         Upload Video
                       </button>
                     </div>
+                    {modelStatus === "loading" && (
+                      <p className="mt-3 font-mono text-[10px] uppercase tracking-[0.08em] text-[#8d8c86]">
+                        Preparing movement tracker (first load only)...
+                      </p>
+                    )}
                   </div>
                 ) : (
                   <div className="mt-5 space-y-4">
