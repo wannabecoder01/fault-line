@@ -125,6 +125,7 @@ export function FaultLineApp() {
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [authTab, setAuthTab] = useState<"login" | "signup">("login");
   const [showGuide, setShowGuide] = useState(false);
+  const [guideMode, setGuideMode] = useState<"onboarding" | "guide">("onboarding");
   const [configVersion, setConfigVersion] = useState<number>(0);
   const thresholdsRef = useRef<CoachThresholds>(DEFAULT_COACH_THRESHOLDS);
 
@@ -832,12 +833,13 @@ export function FaultLineApp() {
         modelStatus={modelStatus}
         user={user}
         open={showGuide}
+        mode={guideMode}
         onClose={() => setShowGuide(false)}
-        onAutoOpen={() => setShowGuide(true)}
-        onOpenAuth={(tab) => {
-          setAuthTab(tab);
-          setShowAuthModal(true);
+        onAutoOpen={() => {
+          setGuideMode("onboarding");
+          setShowGuide(true);
         }}
+        onAuthSuccess={(u) => setUser(u)}
       />
 
       {/* Native iOS-style translucent top bar */}
@@ -881,7 +883,10 @@ export function FaultLineApp() {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setShowGuide(true)}
+              onClick={() => {
+                setGuideMode("guide");
+                setShowGuide(true);
+              }}
               aria-label="How to use"
               title="How to use"
               className="ios-press flex h-8 w-8 items-center justify-center rounded-full bg-white text-[#6e6e73] shadow-[0_1px_3px_rgba(0,0,0,0.06)] hover:text-black"

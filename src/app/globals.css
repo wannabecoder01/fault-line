@@ -147,6 +147,43 @@
   animation: ios-backdrop-in 0.22s ease-out both;
 }
 
+@keyframes setup-step-forward {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes setup-step-back {
+  from {
+    opacity: 0;
+    transform: translateX(-28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.setup-step-forward {
+  animation: setup-step-forward 0.34s cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.setup-step-back {
+  animation: setup-step-back 0.34s cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .setup-step-forward,
+  .setup-step-back {
+    animation: none;
+  }
+}
+
 .splash-bar {
   transform-origin: left center;
   animation: splash-bar 1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
